@@ -164,11 +164,84 @@ function reprojectionResiduals(params, objPts, imgPts, intrinsics) {
   return { res, rmse: Math.sqrt(sse / 4) };
 }
 
+function refineLM(initParams, objPts, imgPts, intrinsics, maxIter = 8) {
+  let params = [...initParams];
+  let current = reprojectionResiduals(params, objPts, imgPts, intrinsics);
+
+  let lambda = 1e-3;
+  const eps = 1e-5;
+  for (let iter = 0; iter < maxIter; iter++) {
+    if (current.rmse < 0.04) break;
+
+    const J = Array.from({ length: 8 }, () => new Array(6).fill(0));
+    for (let k = 0; k < 6; k++) {
+      const pPert = [...params];
+      pPert[k] += eps;
+      const pert = reprojectionResiduals(pPert, objPts, imgPts, intrinsics);
+      for (let r = 0; r < 8; r++) {
+        J[r][k] = (pert.res[r] - current.res[r]) / eps;
+      }
+    }
+
+    const JTJ = Array.from({ length: 6 }, () => new Array(6).fill(0));
+    const JTr = new Array(6).fill(0);
+    for (let i = 0; i < 6; i++) {
+      for (let j = 0; j < 6; j++) {
+        let s = 0;
+        for (let r = 0; r < 8; r++) s += J[r][i] * J[r][j];
+        JTJ[i][j] = s + (i === j ? lambda : 0);
+      }
+      let sr = 0;
+      for (let r = 0; r < 8; r++) sr += J[r][i] * current.res[r];
+      JTr[i] = -sr;
+    }
+
+    const step = solveLinearSystem(JTJ, JTr);
+    if (!step) break;
+
+    const candidate = params.map((val, idx) => val + step[idx]);
+    if (candidate[5] <= 0.02) {
+      lambda *= 10;
+      continue;
+    }
+    const candEval = reprojectionResiduals(candidate, objPts, imgPts, intrinsics);
+    if (candEval.rmse <= current.rmse) {
+      params = candidate;
+      current = candEval;
+      lambda = Math.max(lambda * 0.3, 1e-6);
+    } else {
+      lambda *= 5;
+    }
+  }
+
+  return { params, rmse: current.rmse };
+}
+
+function threePoseToCvParams(prevPose) {
+  const m = new THREE.Matrix4().compose(
+    prevPose.position,
+    prevPose.quaternion,
+    new THREE.Vector3(1, 1, 1)
+  );
+  const e = m.elements; // column-major
+  // R_cv = diag(1, -1, -1) * R_three
+  const R_cv = [
+     e[0],  e[4],  e[8],
+    -e[1], -e[5], -e[9],
+    -e[2], -e[6], -e[10],
+  ];
+  const rvec = matrix3ToRodrigues(R_cv);
+  return [
+    rvec[0], rvec[1], rvec[2],
+    prevPose.position.x, -prevPose.position.y, -prevPose.position.z,
+  ];
+}
+
 /**
  * Pure-JS planar homography initialization + Levenberg-Marquardt PnP refinement.
- * Returns OpenCV camera-frame rotation matrix (row-major 3x3) and translation [tx, ty, tz].
+ * Uses optional prevPose temporal branch check to prevent planar flip ambiguity near head-on views.
  */
-export function solvePlanarPnPJS(corners, qrSizeMeters, intrinsics) {
+export function solvePlanarPnPJS(corners, qrSizeMeters, intrinsics, prevPose = null) {
   const half = qrSizeMeters * 0.5;
   const objPts = [
     [-half, half, 0],  // topLeft
@@ -239,7 +312,6 @@ export function solvePlanarPnPJS(corners, qrSizeMeters, intrinsics) {
     (u[1] - v[1]) * Math.SQRT1_2,
     (u[2] - v[2]) * Math.SQRT1_2,
   ];
-  // r3 = r1 x r2
   const r3 = [
     r1[1] * r2[2] - r1[2] * r2[1],
     r1[2] * r2[0] - r1[0] * r2[2],
@@ -252,62 +324,33 @@ export function solvePlanarPnPJS(corners, qrSizeMeters, intrinsics) {
     r1[2], r2[2], r3[2],
   ];
 
-  let params = [...matrix3ToRodrigues(R0), t[0], t[1], t[2]];
-  let current = reprojectionResiduals(params, objPts, imgPts, intrinsics);
+  // Candidate A: fresh homography-initialized LM
+  const candA = refineLM([...matrix3ToRodrigues(R0), t[0], t[1], t[2]], objPts, imgPts, intrinsics, 8);
+  let chosen = candA;
 
-  // 2. Damped Levenberg-Marquardt PnP refinement (8 iterations, <0.05ms)
-  let lambda = 1e-3;
-  const eps = 1e-5;
-  for (let iter = 0; iter < 8; iter++) {
-    if (current.rmse < 0.05) break;
+  // Candidate B: temporal extrinsic guess refinement to prevent planar ambiguity flips
+  if (prevPose && prevPose.position && prevPose.quaternion && -prevPose.position.z > 0.03) {
+    const prevInit = threePoseToCvParams(prevPose);
+    const candB = refineLM(prevInit, objPts, imgPts, intrinsics, 8);
+    if (candB.params[5] > 0.02) {
+      const R_A = rodriguesToMatrix3(candA.params[0], candA.params[1], candA.params[2]);
+      const R_B = rodriguesToMatrix3(candB.params[0], candB.params[1], candB.params[2]);
+      const poseA = cvPoseToThreePose(R_A, [candA.params[3], candA.params[4], candA.params[5]]);
+      const poseB = cvPoseToThreePose(R_B, [candB.params[3], candB.params[4], candB.params[5]]);
+      const angA = poseA.quaternion.angleTo(prevPose.quaternion);
+      const angB = poseB.quaternion.angleTo(prevPose.quaternion);
 
-    // 8x6 Jacobian via finite differences
-    const J = Array.from({ length: 8 }, () => new Array(6).fill(0));
-    for (let k = 0; k < 6; k++) {
-      const pPert = [...params];
-      pPert[k] += eps;
-      const pert = reprojectionResiduals(pPert, objPts, imgPts, intrinsics);
-      for (let r = 0; r < 8; r++) {
-        J[r][k] = (pert.res[r] - current.res[r]) / eps;
+      if (candB.rmse < candA.rmse || (angA > 0.35 && angB < angA && candB.rmse <= candA.rmse + 0.55)) {
+        chosen = candB;
       }
-    }
-
-    const JTJ = Array.from({ length: 6 }, () => new Array(6).fill(0));
-    const JTr = new Array(6).fill(0);
-    for (let i = 0; i < 6; i++) {
-      for (let j = 0; j < 6; j++) {
-        let s = 0;
-        for (let r = 0; r < 8; r++) s += J[r][i] * J[r][j];
-        JTJ[i][j] = s + (i === j ? lambda : 0);
-      }
-      let sr = 0;
-      for (let r = 0; r < 8; r++) sr += J[r][i] * current.res[r];
-      JTr[i] = -sr;
-    }
-
-    const step = solveLinearSystem(JTJ, JTr);
-    if (!step) break;
-
-    const candidate = params.map((val, idx) => val + step[idx]);
-    if (candidate[5] <= 0.02) {
-      lambda *= 10;
-      continue;
-    }
-    const candEval = reprojectionResiduals(candidate, objPts, imgPts, intrinsics);
-    if (candEval.rmse <= current.rmse) {
-      params = candidate;
-      current = candEval;
-      lambda = Math.max(lambda * 0.3, 1e-6);
-    } else {
-      lambda *= 5;
     }
   }
 
-  const R_cv = rodriguesToMatrix3(params[0], params[1], params[2]);
+  const R_cv = rodriguesToMatrix3(chosen.params[0], chosen.params[1], chosen.params[2]);
   return {
     R_cv,
-    t_cv: [params[3], params[4], params[5]],
-    rmse: current.rmse,
+    t_cv: [chosen.params[3], chosen.params[4], chosen.params[5]],
+    rmse: chosen.rmse,
     solver: 'js-homography-lm',
   };
 }
@@ -341,10 +384,10 @@ export function cvPoseToThreePose(R_cv, t_cv) {
  * Solve 6DoF QR pose using OpenCV.js SOLVEPNP_IPPE_SQUARE when loaded,
  * falling back seamlessly to our pure-JS planar homography + LM solver.
  */
-export function estimateQRPose(corners, qrSizeMeters, intrinsics) {
+export function estimateQRPose(corners, qrSizeMeters, intrinsics, prevPose = null) {
   const cv = getLoadedOpenCV();
   if (cv) {
-    const cvPose = solveWithOpenCV(cv, corners, qrSizeMeters, intrinsics);
+    const cvPose = solveWithOpenCV(cv, corners, qrSizeMeters, intrinsics, prevPose);
     if (cvPose) {
       const threePose = cvPoseToThreePose(cvPose.R_cv, cvPose.t_cv);
       return {
@@ -355,7 +398,7 @@ export function estimateQRPose(corners, qrSizeMeters, intrinsics) {
     }
   }
 
-  const jsPose = solvePlanarPnPJS(corners, qrSizeMeters, intrinsics);
+  const jsPose = solvePlanarPnPJS(corners, qrSizeMeters, intrinsics, prevPose);
   if (!jsPose) return null;
 
   const threePose = cvPoseToThreePose(jsPose.R_cv, jsPose.t_cv);
@@ -366,7 +409,7 @@ export function estimateQRPose(corners, qrSizeMeters, intrinsics) {
   };
 }
 
-function solveWithOpenCV(cv, corners, qrSizeMeters, intrinsics) {
+function solveWithOpenCV(cv, corners, qrSizeMeters, intrinsics, prevPose = null) {
   const half = qrSizeMeters * 0.5;
   const objArr = [
     -half,  half, 0,
@@ -406,6 +449,61 @@ function solveWithOpenCV(cv, corners, qrSizeMeters, intrinsics) {
       ? cv.SOLVEPNP_IPPE_SQUARE
       : cv.SOLVEPNP_ITERATIVE;
 
+    const objPts = [
+      [-half,  half, 0],
+      [ half,  half, 0],
+      [ half, -half, 0],
+      [-half, -half, 0],
+    ];
+    const imgPts = [corners.topLeft, corners.topRight, corners.bottomRight, corners.bottomLeft];
+
+    // Prefer solvePnPGeneric to pick the temporally consistent IPPE planar branch
+    if (prevPose && typeof cv.solvePnPGeneric === 'function' && typeof cv.MatVector === 'function') {
+      const rvecs = new cv.MatVector();
+      const tvecs = new cv.MatVector();
+      try {
+        const count = cv.solvePnPGeneric(objMat, imgMat, camMat, distMat, rvecs, tvecs, false, flag);
+        const candidates = [];
+        const nSol = Math.min(rvecs.size(), tvecs.size(), typeof count === 'number' ? count : 2);
+        for (let i = 0; i < nSol; i++) {
+          const rvMat = rvecs.get(i);
+          const tvMat = tvecs.get(i);
+          const tzCand = tvMat.data64F[2];
+          if (Number.isFinite(tzCand) && tzCand > 0.02 && tzCand <= 10) {
+            cv.Rodrigues(rvMat, rotMat);
+            const R_cand = Array.from(rotMat.data64F);
+            const t_cand = [tvMat.data64F[0], tvMat.data64F[1], tzCand];
+            const rvArr = Array.from(rvMat.data64F);
+            const { rmse } = reprojectionResiduals(
+              [rvArr[0], rvArr[1], rvArr[2], t_cand[0], t_cand[1], t_cand[2]],
+              objPts,
+              imgPts,
+              intrinsics
+            );
+            const threeCand = cvPoseToThreePose(R_cand, t_cand);
+            const ang = threeCand.quaternion.angleTo(prevPose.quaternion);
+            candidates.push({ R_cv: R_cand, t_cv: t_cand, rmse, ang });
+          }
+          rvMat.delete();
+          tvMat.delete();
+        }
+        if (candidates.length > 0) {
+          candidates.sort((a, b) => a.rmse - b.rmse);
+          let best = candidates[0];
+          if (candidates.length > 1) {
+            const alt = candidates[1];
+            if (alt.rmse <= best.rmse * 1.45 + 0.35 && alt.ang < best.ang) {
+              best = alt;
+            }
+          }
+          return { R_cv: best.R_cv, t_cv: best.t_cv, rmse: best.rmse, solver: 'opencv-ippe-generic' };
+        }
+      } finally {
+        rvecs.delete();
+        tvecs.delete();
+      }
+    }
+
     const ok = cv.solvePnP(objMat, imgMat, camMat, distMat, rvec, tvec, false, flag);
     if (!ok) return null;
 
@@ -416,13 +514,6 @@ function solveWithOpenCV(cv, corners, qrSizeMeters, intrinsics) {
     const R_cv = Array.from(rotMat.data64F);
     const t_cv = [tvec.data64F[0], tvec.data64F[1], tvec.data64F[2]];
 
-    const objPts = [
-      [-half,  half, 0],
-      [ half,  half, 0],
-      [ half, -half, 0],
-      [-half, -half, 0],
-    ];
-    const imgPts = [corners.topLeft, corners.topRight, corners.bottomRight, corners.bottomLeft];
     const rv = Array.from(rvec.data64F);
     const { rmse } = reprojectionResiduals(
       [rv[0], rv[1], rv[2], t_cv[0], t_cv[1], t_cv[2]],

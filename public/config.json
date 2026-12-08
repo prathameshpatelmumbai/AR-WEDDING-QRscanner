@@ -18,25 +18,26 @@
     "expectedUrl": "auto",
     "validationMode": "origin-path",
     "physicalWidthMeters": 0.05,
-    "cardWidthMeters": 0.15,
-    "cardHeightMeters": 0.21,
-    "floatHeightMeters": 0.032,
-    "bobAmplitudeMeters": 0.005,
+    "cardWidthMeters": 0.105,
+    "cardHeightMeters": 0.148,
+    "floatHeightMeters": 0.024,
+    "bobAmplitudeMeters": 0.0035,
     "bobFrequencyHz": 0.65
   },
   "tracking": {
     "mode": "qr",
     "cameraFovDeg": 62,
-    "detectionFps": 24,
-    "detectionMaxDimension": 640,
+    "detectionFps": 26,
+    "detectionMaxDimension": 460,
+    "roiSizePx": 260,
     "lostTimeoutMs": 1100,
     "useGyroDropoutSmoothing": true,
     "oneEuro": {
-      "minCutoff": 1.4,
-      "beta": 18.0,
+      "minCutoff": 0.85,
+      "beta": 14.0,
       "dCutoff": 1.0
     },
-    "rotationSlerpAlpha": 0.28,
+    "rotationSlerpAlpha": 0.16,
     "mindar": {
       "enabled": false,
       "targetSrc": "./targets/wedding-card.mind"

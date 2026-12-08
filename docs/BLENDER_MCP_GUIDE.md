@@ -9,9 +9,9 @@ This guide documents both the **Blender MCP (`blender-mcp`) AI/Sketchfab workflo
 | Asset | File | Target Poly Budget | Features |
 | --- | --- | --- | --- |
 | Invitation Card | Procedural in `src/ar/invitationCard.js` | `< 1,500` tris | Hinged spine cover, gold-foil mandala & dynamic Canvas2D config text |
-| Groom Doll | `public/models/groom.glb` | `< 30,000` tris (actual ~13k) | Ivory & gold sherwani, maroon stole, safa/turban with kalgi, mojari juttis, `Idle` clip |
-| Bride Doll | `public/models/bride.glb` | `< 30,000` tris (actual ~17.6k) | Pleated crimson-gold lehenga, sheer dupatta veil, maang tikka, nath, jhumkas, chooda, `Idle` clip |
-| Party Popper | `public/models/popper.glb` | `< 3,000` tris (actual ~1.4k) | Maroon, gold & turquoise festive cone |
+| Groom Doll | `public/models/groom.glb` | `< 30,000` tris (actual ~8.1k) | Ivory & gold sherwani, maroon stole, safa/turban with kalgi, mojari juttis, `Idle` clip |
+| Bride Doll | `public/models/bride.glb` | `< 30,000` tris (actual ~10.4k) | Pleated crimson-gold lehenga, sheer dupatta veil, maang tikka, nath, jhumkas, chooda, `Idle` clip |
+| Party Popper | `public/models/popper.glb` | `< 3,000` tris (actual ~618) | Maroon, gold & turquoise festive cone |
 | Confetti & Streamers | InstancedMesh / Sprites in `src/ar/celebrationEffects.js` | `< 1,000` tris | 3D physics ribbons, tumbling foil confetti, additive blue bloom sparks |
 
 ---
@@ -78,6 +78,6 @@ To regenerate all three Draco-compressed `.glb` files deterministically with Ble
 ```
 
 Output:
-- `public/models/groom.glb` (~441 KB, Draco compressed)
-- `public/models/bride.glb` (~525 KB, Draco compressed)
-- `public/models/popper.glb` (~18 KB, Draco compressed)
+- `public/models/groom.glb` (~131 KB, Draco compressed, 5 merged meshes)
+- `public/models/bride.glb` (~152 KB, Draco compressed, 7 merged meshes)
+- `public/models/popper.glb` (~10 KB, Draco compressed, 1 merged mesh)

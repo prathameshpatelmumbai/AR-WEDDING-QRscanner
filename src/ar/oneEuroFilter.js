@@ -90,13 +90,14 @@ export class OneEuroFilter3D {
 export class PoseSmoother {
   constructor(options = {}) {
     const {
-      minCutoff = 1.4,
-      beta = 18.0,
+      minCutoff = 0.85,
+      beta = 14.0,
       dCutoff = 1.0,
-      slerpAlpha = 0.28,
-      maxJumpMeters = 0.38,
+      slerpAlpha = 0.16,
+      maxJumpMeters = 0.36,
     } = options;
 
+    this.baseMinCutoff = minCutoff;
     this.posFilter = new OneEuroFilter3D(minCutoff, beta, dCutoff);
     this.baseSlerpAlpha = slerpAlpha;
     this.maxJumpMeters = maxJumpMeters;
@@ -149,25 +150,34 @@ export class PoseSmoother {
     }
     this.outlierCount = 0;
 
+    // Stationary micro-jitter damping: soften minCutoff when motion < 1.5mm
+    const microCutoff = jumpDist < 0.0015 ? this.baseMinCutoff * 0.48 : this.baseMinCutoff;
+    this.posFilter.fx.minCutoff = microCutoff;
+    this.posFilter.fy.minCutoff = microCutoff;
+    this.posFilter.fz.minCutoff = microCutoff;
+
     this._prevFilteredPos.copy(this.position);
     this.posFilter.filter(tSec, rawPos, this.position);
 
     // Track damped velocity for smooth short-dropout prediction
     const instVel = this._tmpPos.copy(this.position).sub(this._prevFilteredPos).divideScalar(dtSinceDetect);
     const speed = instVel.length();
-    if (speed > 1.5) {
-      instVel.multiplyScalar(1.5 / speed);
+    if (speed > 1.4) {
+      instVel.multiplyScalar(1.4 / speed);
     }
     this.velocity.lerp(instVel, 0.35);
 
-    // Shortest-path quaternion SLERP with adaptive speed response
+    // Shortest-path quaternion SLERP with stationary deadband & fast turn boost
     this._tmpQuat.copy(rawQuat).normalize();
     if (this.quaternion.dot(this._tmpQuat) < 0) {
       this._tmpQuat.set(-this._tmpQuat.x, -this._tmpQuat.y, -this._tmpQuat.z, -this._tmpQuat.w);
     }
     const dot = Math.min(1, Math.max(-1, this.quaternion.dot(this._tmpQuat)));
     const angle = 2.0 * Math.acos(Math.abs(dot));
-    const adaptiveAlpha = Math.min(0.85, Math.max(this.baseSlerpAlpha, this.baseSlerpAlpha + angle * 0.55));
+    const adaptiveAlpha =
+      angle < 0.012
+        ? this.baseSlerpAlpha * 0.45
+        : Math.min(0.82, Math.max(this.baseSlerpAlpha, this.baseSlerpAlpha + angle * 0.65));
     this.quaternion.slerp(this._tmpQuat, adaptiveAlpha).normalize();
 
     this.lastDetectMs = nowMs;

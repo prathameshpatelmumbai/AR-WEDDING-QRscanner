@@ -86,8 +86,8 @@ def add_uv_sphere(
     scale=(1, 1, 1),
     rotation=(0, 0, 0),
     radius=1.0,
-    segments=24,
-    ring_count=16,
+    segments=16,
+    ring_count=10,
     mat=None,
     parent=None,
 ):
@@ -116,7 +116,7 @@ def add_cylinder(
     rotation=(0, 0, 0),
     radius=1.0,
     depth=1.0,
-    vertices=24,
+    vertices=16,
     mat=None,
     parent=None,
 ):
@@ -146,7 +146,7 @@ def add_cone(
     radius1=1.0,
     radius2=0.5,
     depth=1.0,
-    vertices=28,
+    vertices=18,
     mat=None,
     parent=None,
 ):
@@ -176,8 +176,8 @@ def add_torus(
     rotation=(0, 0, 0),
     major_radius=1.0,
     minor_radius=0.2,
-    major_segments=28,
-    minor_segments=12,
+    major_segments=18,
+    minor_segments=8,
     mat=None,
     parent=None,
 ):
@@ -410,6 +410,29 @@ def add_chibi_face(head_parent, skin_mat, hair_mat, eye_mat, white_mat, blush_ma
                 mat=hair_mat,
                 parent=head_parent,
             )
+
+
+def join_children_per_parent(parents):
+    """Merge child meshes per animated parent (separating BLEND alpha meshes) for 10x fewer WebGL draw calls."""
+    for parent in parents:
+        for suffix, is_blend in [("Opaque", False), ("Sheer", True)]:
+            children = [o for o in bpy.data.objects if o.parent == parent and o.type == "MESH"]
+            group = [
+                o for o in children
+                if any(m and (m.blend_method == "BLEND") == is_blend for m in o.data.materials)
+            ]
+            if len(group) <= 1:
+                continue
+            bpy.ops.object.select_all(action="DESELECT")
+            carrier_mesh = bpy.data.meshes.new(f"{parent.name}_{suffix}_Mesh")
+            carrier = bpy.data.objects.new(f"{parent.name}_{suffix}", carrier_mesh)
+            carrier.parent = parent
+            bpy.context.collection.objects.link(carrier)
+            carrier.select_set(True)
+            for o in group:
+                o.select_set(True)
+            bpy.context.view_layer.objects.active = carrier
+            bpy.ops.object.join()
 
 
 def create_idle_animation(root, torso, head, left_arm, right_arm, phase_offset=0.0):
@@ -688,6 +711,7 @@ def build_groom():
             parent=head,
         )
 
+    join_children_per_parent([root, torso, head, left_arm, right_arm])
     create_idle_animation(root, torso, head, left_arm, right_arm, phase_offset=0.0)
 
     bpy.ops.object.select_all(action="SELECT")
@@ -944,6 +968,7 @@ def build_bride():
         parent=torso,
     )
 
+    join_children_per_parent([root, torso, head, left_arm, right_arm])
     create_idle_animation(root, torso, head, left_arm, right_arm, phase_offset=math.pi * 0.45)
 
     bpy.ops.object.select_all(action="SELECT")
@@ -979,6 +1004,7 @@ def build_popper():
     add_torus("PopperRim", (0, 0, 0.158), major_radius=0.049, minor_radius=0.006, mat=gold, parent=root)
     add_uv_sphere("PopperCap", (0, 0, 0.006), scale=(0.014, 0.014, 0.012), mat=gold, parent=root)
 
+    join_children_per_parent([root])
     bpy.ops.object.select_all(action="SELECT")
     os.makedirs(OUT_DIR, exist_ok=True)
     out_path = os.path.join(OUT_DIR, "popper.glb")

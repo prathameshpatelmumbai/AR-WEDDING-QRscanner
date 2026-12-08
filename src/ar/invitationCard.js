@@ -407,9 +407,9 @@ function makeInsideRightTextures(config) {
  * plus an update method for book-hinge animation and opacity fading.
  */
 export function createInvitationCard(config) {
-  const width = config.qr?.cardWidthMeters ?? 0.15;
-  const height = config.qr?.cardHeightMeters ?? 0.21;
-  const thickness = 0.0032;
+  const width = config.qr?.cardWidthMeters ?? 0.105;
+  const height = config.qr?.cardHeightMeters ?? 0.148;
+  const thickness = 0.0024;
 
   const group = new THREE.Group();
   group.name = 'InvitationCard';

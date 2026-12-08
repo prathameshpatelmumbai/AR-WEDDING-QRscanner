@@ -17,9 +17,9 @@ AR-WEDDING-QRscanner/
 │   ├── config.json                # Couple names, date, venue, QR width, colors, durations, mode
 │   ├── draco/                     # Self-hosted Three.js Draco WASM/JS decoders
 │   ├── models/
-│   │   ├── groom.glb              # Chibi Indian groom in sherwani & safa (Draco GLB, ~441 KB)
-│   │   ├── bride.glb              # Chibi Indian bride in lehenga & dupatta (Draco GLB, ~525 KB)
-│   │   └── popper.glb             # Festive maroon/gold/turquoise party popper (Draco GLB, ~18 KB)
+│   │   ├── groom.glb              # Chibi Indian groom in sherwani & safa (Draco GLB, ~131 KB)
+│   │   ├── bride.glb              # Chibi Indian bride in lehenga & dupatta (Draco GLB, ~152 KB)
+│   │   └── popper.glb             # Festive maroon/gold/turquoise party popper (Draco GLB, ~10 KB)
 │   ├── qr/                        # Generated printable PNG & SVG QR codes (with quiet zone)
 │   ├── icon.svg
 │   └── manifest.webmanifest       # PWA manifest (portrait lock metadata)
@@ -93,9 +93,9 @@ Outputs `public/qr/wedding-qr-printable.png` (1200×1200 px) and `public/qr/wedd
 
 | Print Use Case | QR Matrix Width | Minimum White Quiet Zone | `config.json` `physicalWidthMeters` | Resulting Card Size |
 | --- | --- | --- | --- | --- |
-| Coaster / Table Tent | **5.0 cm** (Recommended) | 6 mm on all sides | `0.05` (default) | ~15 cm × 21 cm (A5) |
-| Compact Invite Corner | 3.5 cm (Minimum) | 5 mm on all sides | `0.035` | ~15 cm × 21 cm (A5) |
-| Reception Standee | 10.0 cm | 12 mm on all sides | `0.10` | ~15 cm × 21 cm (A5) |
+| Coaster / Table Tent | **5.0 cm** (Recommended) | 6 mm on all sides | `0.05` (default) | ~10.5 cm × 14.8 cm (Compact Invite) |
+| Compact Invite Corner | 3.5 cm (Minimum) | 5 mm on all sides | `0.035` | ~10.5 cm × 14.8 cm (Compact Invite) |
+| Reception Standee | 10.0 cm | 12 mm on all sides | `0.10` | ~10.5 cm × 14.8 cm (Compact Invite) |
 
 **Printing tips:** Print on **matte uncoated cardstock** (300 GSM). Avoid glossy UV lamination over the QR itself, as specular glare reduces corner contrast under indoor lighting.
 
@@ -121,9 +121,9 @@ Outputs `public/qr/wedding-qr-printable.png` (1200×1200 px) and `public/qr/wedd
    - Browsers do not expose exact physical camera focal length via standard `getUserMedia`. Default `62°` matches typical modern iPhone/Android 1× wide rear lenses.
    - If the 3D card appears slightly too large/small or drifts slightly when orbiting at steep angles on a specific device, adjust `tracking.cameraFovDeg` in `public/config.json` between `58` and `68`.
 2. **One-Euro Smoothing Tuning (`tracking.oneEuro`):**
-   - **`minCutoff` (default `1.4`)**: Lower (`0.8–1.0`) removes more stationary micro-jitter; raise (`1.8–2.2`) if slight lag feels noticeable at rest.
-   - **`beta` (default `18.0`)**: Raise (`25–35`) for ultra-snappy tracking during rapid hand movement; lower (`8–12`) for smoother cinematic pans.
-   - **`rotationSlerpAlpha` (default `0.28`)**: Controls rotational damping when stationary.
+   - **`minCutoff` (default `0.85`)**: Lower (`0.55–0.75`) removes more stationary micro-jitter; raise (`1.3–1.8`) if slight lag feels noticeable at rest.
+   - **`beta` (default `14.0`)**: Raise (`22–32`) for ultra-snappy tracking during rapid hand movement; lower (`8–11`) for smoother cinematic pans.
+   - **`rotationSlerpAlpha` (default `0.16`)**: Controls rotational damping when stationary.
 3. **Steep Tilt Beyond ~65° or Strong Glare:**
    - Standard `jsQR` relies on detecting all three finder squares. Beyond ~65° oblique tilt or harsh reflections, detection rate drops; switching `tracking.mode` to `"mindar"` in `public/config.json` enables feature-point image tracking on a custom `.mind` target (`public/targets/wedding-card.mind`).
 4. **iOS Safari Orientation Lock & Torch:**

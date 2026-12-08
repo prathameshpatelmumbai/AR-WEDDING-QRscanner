@@ -24,13 +24,24 @@ export class WeddingARScene {
       antialias: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.maxDpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    this.currentDpr = this.maxDpr;
+    this.renderer.setPixelRatio(this.currentDpr);
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+    this._emaFrameMs = 16.7;
+    this._lowPerfFrames = 0;
+    this._shadowFrameIdx = 0;
+    this._shadowEveryNFrames = 2; // update shadow map every 2nd frame -> half shadow pass cost
+    this._lastViewportW = 390;
+    this._lastViewportH = 844;
 
     this.scene = new THREE.Scene();
 
@@ -48,7 +59,7 @@ export class WeddingARScene {
     this.scene.add(this.qrAnchorGroup);
 
     // Shadow-catcher right on the physical QR plane (z = 0)
-    const shadowGeo = new THREE.PlaneGeometry(0.42, 0.42);
+    const shadowGeo = new THREE.PlaneGeometry(0.30, 0.30);
     const shadowMat = new THREE.ShadowMaterial({ opacity: 0.34, transparent: true });
     this.shadowPlane = new THREE.Mesh(shadowGeo, shadowMat);
     this.shadowPlane.receiveShadow = true;
@@ -62,7 +73,7 @@ export class WeddingARScene {
     this.qrAnchorGroup.add(this.pinchGroup);
     this.pinchScale = 1.0;
 
-    // Floating stage (~3.2cm above QR + sine bob)
+    // Floating stage (~2.4cm above QR + sine bob)
     this.floatGroup = new THREE.Group();
     this.pinchGroup.add(this.floatGroup);
 
@@ -73,7 +84,7 @@ export class WeddingARScene {
     // Couple Stage (rises along +Z out of opened card; rotated +90 deg X so model +Y -> QR +Z)
     this.coupleAlignGroup = new THREE.Group();
     this.coupleAlignGroup.rotation.x = Math.PI * 0.5;
-    this.coupleAlignGroup.position.set(-0.012, 0.006, 0.003);
+    this.coupleAlignGroup.position.set(-0.008, 0.004, 0.002);
     this.coupleAlignGroup.visible = false;
     this.floatGroup.add(this.coupleAlignGroup);
 
@@ -97,12 +108,12 @@ export class WeddingARScene {
 
     // Soft directional key light attached relative to scene/anchor
     this.dirLight = new THREE.DirectionalLight(0xfff1d6, 1.85);
-    this.dirLight.position.set(0.35, 0.55, 0.75);
+    this.dirLight.position.set(0.28, 0.44, 0.62);
     this.dirLight.castShadow = true;
-    this.dirLight.shadow.mapSize.set(1024, 1024);
-    this.dirLight.shadow.camera.near = 0.05;
-    this.dirLight.shadow.camera.far = 2.5;
-    const d = 0.24;
+    this.dirLight.shadow.mapSize.set(512, 512);
+    this.dirLight.shadow.camera.near = 0.04;
+    this.dirLight.shadow.camera.far = 2.0;
+    const d = 0.16;
     this.dirLight.shadow.camera.left = -d;
     this.dirLight.shadow.camera.right = d;
     this.dirLight.shadow.camera.top = d;
@@ -123,8 +134,8 @@ export class WeddingARScene {
     if (assets.groom && !this.groomAsset) {
       this.groomAsset = assets.groom;
       const g = assets.groom.scene;
-      g.scale.setScalar(0.115); // ~11.5cm cute chibi doll on 15x21cm A5 card
-      g.position.set(-0.029, 0, 0);
+      g.scale.setScalar(0.072); // ~7.2cm compact chibi doll (~1.7 in smaller)
+      g.position.set(-0.019, 0, 0);
       g.rotation.y = 0.14; // slightly turned inward toward bride
       this.coupleSpinGroup.add(g);
     }
@@ -132,8 +143,8 @@ export class WeddingARScene {
     if (assets.bride && !this.brideAsset) {
       this.brideAsset = assets.bride;
       const b = assets.bride.scene;
-      b.scale.setScalar(0.112);
-      b.position.set(0.029, 0, 0);
+      b.scale.setScalar(0.070); // ~7.0cm compact chibi doll
+      b.position.set(0.019, 0, 0);
       b.rotation.y = -0.14; // slightly turned inward toward groom
       this.coupleSpinGroup.add(b);
     }
@@ -146,7 +157,9 @@ export class WeddingARScene {
   resize(width, height, fovDeg = null, aspect = null) {
     const w = Math.max(1, Math.floor(width));
     const h = Math.max(1, Math.floor(height));
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this._lastViewportW = w;
+    this._lastViewportH = h;
+    this.renderer.setPixelRatio(this.currentDpr);
     this.renderer.setSize(w, h, false);
 
     if (fovDeg !== null) this.camera.fov = fovDeg;
@@ -173,7 +186,26 @@ export class WeddingARScene {
     this.dirLight.target.updateMatrixWorld();
   }
 
+  _adaptPerformance(dtSec) {
+    const frameMs = Math.min(100, dtSec * 1000);
+    this._emaFrameMs = this._emaFrameMs * 0.92 + frameMs * 0.08;
+    if (this._emaFrameMs > 25) {
+      this._lowPerfFrames += 1;
+      if (this._lowPerfFrames > 45 && this.currentDpr > 1.0) {
+        this.currentDpr = 1.0;
+        this._shadowEveryNFrames = 3;
+        this.renderer.setPixelRatio(1.0);
+        this.renderer.setSize(this._lastViewportW, this._lastViewportH, false);
+        this._lowPerfFrames = 0;
+      }
+    } else {
+      this._lowPerfFrames = Math.max(0, this._lowPerfFrames - 1);
+    }
+  }
+
   update(dtSec, timeSec, snapshot) {
+    this._adaptPerformance(dtSec);
+
     if (!snapshot.isVisible) {
       this.qrAnchorGroup.visible = false;
       return;
@@ -181,9 +213,9 @@ export class WeddingARScene {
 
     this.qrAnchorGroup.visible = true;
 
-    // Gentle floating bob 2-4 cm above the QR surface
-    const floatZ = this.config.qr?.floatHeightMeters ?? 0.032;
-    const bobAmp = this.config.qr?.bobAmplitudeMeters ?? 0.005;
+    // Gentle floating bob ~2.4cm above the QR surface
+    const floatZ = this.config.qr?.floatHeightMeters ?? 0.024;
+    const bobAmp = this.config.qr?.bobAmplitudeMeters ?? 0.0035;
     const bobFreq = this.config.qr?.bobFrequencyHz ?? 0.65;
     const bobOffset = Math.sin(timeSec * Math.PI * 2 * bobFreq) * bobAmp;
     this.floatGroup.position.set(0, 0, floatZ + bobOffset);
@@ -206,9 +238,9 @@ export class WeddingARScene {
       const popScale = Math.max(0.001, spring);
       this.coupleAlignGroup.scale.setScalar(popScale);
 
-      // Arc upward during rise and settle neatly at z = 0.004 above card surface
-      const arcBoost = Math.sin(r * Math.PI) * 0.018;
-      this.coupleAlignGroup.position.z = 0.003 + arcBoost;
+      // Arc upward during rise and settle neatly on open card surface
+      const arcBoost = Math.sin(r * Math.PI) * 0.012;
+      this.coupleAlignGroup.position.z = 0.002 + arcBoost;
 
       // Continuous Y-axis rotation in ROTATE_LOOP (~20 deg/sec)
       this.coupleSpinGroup.rotation.y = snapshot.coupleSpinAngleRad;
@@ -242,11 +274,21 @@ export class WeddingARScene {
       snapshot.isRotatingLoop;
     this.celebration.update(dtSec, timeSec, showAura, opacity);
 
+    this._shadowFrameIdx = (this._shadowFrameIdx + 1) % this._shadowEveryNFrames;
+    if (this._shadowFrameIdx === 0) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+
     this.renderer.render(this.scene, this.camera);
   }
 
   renderEmpty() {
     this.qrAnchorGroup.visible = false;
+    this._shadowFrameIdx = (this._shadowFrameIdx + 1) % this._shadowEveryNFrames;
+    if (this._shadowFrameIdx === 0) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+
     this.renderer.render(this.scene, this.camera);
   }
 

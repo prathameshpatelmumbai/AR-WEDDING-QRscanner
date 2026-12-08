@@ -64,10 +64,10 @@ export class CelebrationEffects {
     this.popperGroup = new THREE.Group();
     this.group.add(this.popperGroup);
 
-    this.confettiCount = 160;
-    this.streamerCount = 44;
-    this.bluePopCount = 26;
-    this.auraOrbCount = 14;
+    this.confettiCount = 110;
+    this.streamerCount = 30;
+    this.bluePopCount = 20;
+    this.auraOrbCount = 12;
 
     this.isBursting = false;
     this.burstTime = 0;
@@ -80,7 +80,7 @@ export class CelebrationEffects {
     this._initSoftBlueAura();
 
     this._dummy = new THREE.Object3D();
-    this._popperBaseScale = 0.048; // ~4.8 cm festive popper cones flanking the A5 card
+    this._popperBaseScale = 0.035; // ~3.5 cm festive popper cones flanking compact card
   }
 
   attachPopperModel(popperAsset) {
@@ -92,12 +92,12 @@ export class CelebrationEffects {
     const leftCone = popperAsset.scene.clone(true);
     const rightCone = popperAsset.scene.clone(true);
 
-    // Position flanking lower corners of the A5 card (0.15 x 0.21) pointing inward & up (+Z)
-    leftCone.position.set(-0.082, -0.082, 0.012);
+    // Position flanking lower corners of the compact card (0.105 x 0.148) pointing inward & up (+Z)
+    leftCone.position.set(-0.056, -0.056, 0.008);
     leftCone.rotation.set(Math.PI * 0.32, 0, -0.52);
     leftCone.scale.setScalar(this._popperBaseScale);
 
-    rightCone.position.set(0.082, -0.082, 0.012);
+    rightCone.position.set(0.056, -0.056, 0.008);
     rightCone.rotation.set(Math.PI * 0.32, 0, 0.52);
     rightCone.scale.setScalar(this._popperBaseScale);
 
@@ -108,7 +108,7 @@ export class CelebrationEffects {
   }
 
   _initConfetti() {
-    const geo = new THREE.PlaneGeometry(0.0085, 0.0052);
+    const geo = new THREE.PlaneGeometry(0.0062, 0.0038);
     const mat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       roughness: 0.3,
@@ -149,7 +149,7 @@ export class CelebrationEffects {
   }
 
   _initStreamers() {
-    const geo = new THREE.BoxGeometry(0.0036, 0.028, 0.0012);
+    const geo = new THREE.BoxGeometry(0.0026, 0.020, 0.0010);
     const mat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       roughness: 0.35,
@@ -231,8 +231,8 @@ export class CelebrationEffects {
       depthWrite: false,
     });
     this.baseHalo = new THREE.Sprite(this.baseHaloMat);
-    this.baseHalo.position.set(0, 0.005, 0.045);
-    this.baseHalo.scale.set(0.18, 0.18, 1);
+    this.baseHalo.position.set(-0.008, 0.004, 0.032);
+    this.baseHalo.scale.set(0.125, 0.125, 1);
     this.auraGroup.add(this.baseHalo);
 
     // Floating firefly-like blue aura orbs orbiting softly around the couple
@@ -252,11 +252,11 @@ export class CelebrationEffects {
         sprite,
         mat,
         angle: (i / this.auraOrbCount) * Math.PI * 2,
-        radius: 0.042 + (i % 4) * 0.012,
-        height: 0.022 + (i % 5) * 0.018,
+        radius: 0.030 + (i % 4) * 0.008,
+        height: 0.016 + (i % 5) * 0.012,
         speed: 0.45 + (i % 3) * 0.18,
         phase: i * 0.85,
-        size: 0.014 + (i % 3) * 0.006,
+        size: 0.010 + (i % 3) * 0.004,
       });
     }
 
@@ -274,8 +274,8 @@ export class CelebrationEffects {
     this.auraGroup.visible = true;
 
     const origins = [
-      new THREE.Vector3(-0.072, -0.055, 0.035),
-      new THREE.Vector3(0.072, -0.055, 0.035),
+      new THREE.Vector3(-0.050, -0.040, 0.025),
+      new THREE.Vector3(0.050, -0.040, 0.025),
     ];
 
     for (let i = 0; i < this.confettiCount; i++) {
@@ -284,11 +284,11 @@ export class CelebrationEffects {
       p.pos.copy(origins[side]);
 
       // Aim inward and upward along +Z out of card
-      const inwardX = side === 0 ? 0.12 : -0.12;
+      const inwardX = side === 0 ? 0.088 : -0.088;
       p.vel.set(
-        inwardX + (Math.random() - 0.5) * 0.24,
-        0.10 + (Math.random() - 0.3) * 0.20,
-        0.34 + Math.random() * 0.30
+        inwardX + (Math.random() - 0.5) * 0.17,
+        0.07 + (Math.random() - 0.3) * 0.14,
+        0.25 + Math.random() * 0.22
       );
       p.rot.set(Math.random() * 6.28, Math.random() * 6.28, Math.random() * 6.28);
       p.angVel.set(
@@ -303,11 +303,11 @@ export class CelebrationEffects {
       const s = this.streamerParticles[i];
       const side = i % 2;
       s.pos.copy(origins[side]);
-      const inwardX = side === 0 ? 0.14 : -0.14;
+      const inwardX = side === 0 ? 0.10 : -0.10;
       s.vel.set(
-        inwardX + (Math.random() - 0.5) * 0.22,
-        0.12 + (Math.random() - 0.35) * 0.22,
-        0.40 + Math.random() * 0.28
+        inwardX + (Math.random() - 0.5) * 0.16,
+        0.08 + (Math.random() - 0.35) * 0.16,
+        0.28 + Math.random() * 0.20
       );
       s.rot.set(Math.random() * 6.28, Math.random() * 6.28, Math.random() * 6.28);
       s.angVel.set((Math.random() - 0.5) * 9, (Math.random() - 0.5) * 9, (Math.random() - 0.5) * 9);
@@ -316,12 +316,12 @@ export class CelebrationEffects {
     for (let i = 0; i < this.bluePopCount; i++) {
       const orb = this.bluePopOrbs[i];
       const ang = (i / this.bluePopCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
-      const rad = 0.03 + Math.random() * 0.065;
-      orb.origin.set(Math.cos(ang) * rad, Math.sin(ang) * rad * 1.15, 0.02 + Math.random() * 0.06);
-      orb.dir.set(Math.cos(ang) * 0.055, Math.sin(ang) * 0.055, 0.04 + Math.random() * 0.06);
+      const rad = 0.022 + Math.random() * 0.045;
+      orb.origin.set(Math.cos(ang) * rad, Math.sin(ang) * rad * 1.15, 0.015 + Math.random() * 0.042);
+      orb.dir.set(Math.cos(ang) * 0.04, Math.sin(ang) * 0.04, 0.03 + Math.random() * 0.042);
       orb.delay = Math.random() * 1.4;
       orb.life = 0.55 + Math.random() * 0.65;
-      orb.maxScale = 0.025 + Math.random() * 0.038;
+      orb.maxScale = 0.018 + Math.random() * 0.026;
       orb.sprite.visible = true;
     }
   }
@@ -350,7 +350,7 @@ export class CelebrationEffects {
       this.auraGroup.visible = true;
       const pulse = 0.86 + 0.14 * Math.sin(timeSec * 2.4);
       this.baseHaloMat.opacity = 0.42 * this.auraIntensity * pulse * globalOpacity;
-      this.baseHalo.scale.setScalar(0.175 + 0.015 * Math.sin(timeSec * 1.8));
+      this.baseHalo.scale.setScalar(0.125 + 0.012 * Math.sin(timeSec * 1.8));
 
       for (const orb of this.auraOrbs) {
         const a = orb.angle + timeSec * orb.speed;

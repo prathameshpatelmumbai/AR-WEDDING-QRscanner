@@ -78,6 +78,25 @@ describe('6DoF QR Pose Estimation & Camera Projection', () => {
     expect(three.quaternion.angleTo(trueQuat)).toBeLessThan(0.025);
   });
 
+  it('prevents planar tilt flip near head-on view when prevPose is provided', () => {
+    const prevTruePos = new THREE.Vector3(0.0, 0.0, -0.35);
+    const prevTrueQuat = new THREE.Quaternion().setFromEuler(
+      new THREE.Euler(0.10, -0.05, 0.0, 'XYZ') // slight ~6 deg tilt
+    );
+    const nextPos = new THREE.Vector3(0.002, -0.001, -0.35);
+    const nextQuat = new THREE.Quaternion().setFromEuler(
+      new THREE.Euler(0.11, -0.05, 0.01, 'XYZ')
+    );
+    const corners = projectSyntheticQRCorners(nextPos, nextQuat, qrSize, intrinsics);
+    const solved = solvePlanarPnPJS(corners, qrSize, intrinsics, {
+      position: prevTruePos,
+      quaternion: prevTrueQuat,
+    });
+    expect(solved).not.toBeNull();
+    const three = cvPoseToThreePose(solved.R_cv, solved.t_cv);
+    expect(three.quaternion.angleTo(nextQuat)).toBeLessThan(0.03);
+  });
+
   it('aligns Three.js PerspectiveCamera FOV identically to CSS object-fit: cover', () => {
     const vw = 720;
     const vh = 1280;
