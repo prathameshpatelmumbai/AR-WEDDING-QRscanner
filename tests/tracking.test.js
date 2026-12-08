@@ -1,0 +1,257 @@
+import { describe, it, expect } from 'vitest';
+import * as THREE from 'three';
+import jsQR from 'jsqr';
+import QRCode from 'qrcode';
+import {
+  computeCameraIntrinsics,
+  computeCoverCameraParams,
+  cvPoseToThreePose,
+  solvePlanarPnPJS,
+} from '../src/ar/poseEstimator.js';
+import { PoseSmoother } from '../src/ar/oneEuroFilter.js';
+import { AR_STATES, InvitationStateMachine } from '../src/ar/stateMachine.js';
+
+/**
+ * Helper: project 4 QR object corners using a ground-truth Three.js camera pose
+ * to synthetic video pixel coordinates for pose recovery verification.
+ */
+function projectSyntheticQRCorners(truePosThree, trueQuatThree, qrSizeMeters, intrinsics) {
+  const half = qrSizeMeters * 0.5;
+  const localPts = [
+    new THREE.Vector3(-half, half, 0),  // topLeft
+    new THREE.Vector3(half, half, 0),   // topRight
+    new THREE.Vector3(half, -half, 0),  // bottomRight
+    new THREE.Vector3(-half, -half, 0), // bottomLeft
+  ];
+
+  const pixelPts = localPts.map((pt) => {
+    const pThree = pt.clone().applyQuaternion(trueQuatThree).add(truePosThree);
+    // Three.js camera (+X right, +Y up, -Z forward) -> OpenCV (+X right, +Y down, +Z forward)
+    const xCv = pThree.x;
+    const yCv = -pThree.y;
+    const zCv = -pThree.z;
+    return {
+      x: intrinsics.fx * (xCv / zCv) + intrinsics.cx,
+      y: intrinsics.fy * (yCv / zCv) + intrinsics.cy,
+    };
+  });
+
+  return {
+    topLeft: pixelPts[0],
+    topRight: pixelPts[1],
+    bottomRight: pixelPts[2],
+    bottomLeft: pixelPts[3],
+  };
+}
+
+describe('6DoF QR Pose Estimation & Camera Projection', () => {
+  const intrinsics = computeCameraIntrinsics(720, 1280, 62);
+  const qrSize = 0.05; // 5 cm
+
+  it('recovers exact head-on 6DoF pose to sub-millimeter precision', () => {
+    const truePos = new THREE.Vector3(0.02, -0.01, -0.35);
+    const trueQuat = new THREE.Quaternion();
+    const corners = projectSyntheticQRCorners(truePos, trueQuat, qrSize, intrinsics);
+
+    const solved = solvePlanarPnPJS(corners, qrSize, intrinsics);
+    expect(solved).not.toBeNull();
+    expect(solved.rmse).toBeLessThan(0.1);
+
+    const three = cvPoseToThreePose(solved.R_cv, solved.t_cv);
+    expect(three.position.distanceTo(truePos)).toBeLessThan(0.001);
+    expect(three.quaternion.angleTo(trueQuat)).toBeLessThan(0.01);
+  });
+
+  it('recovers steep 55-degree tilted QR pose cleanly without planar flip', () => {
+    const truePos = new THREE.Vector3(-0.04, 0.03, -0.42);
+    const trueQuat = new THREE.Quaternion().setFromEuler(
+      new THREE.Euler(-0.96, 0.25, -0.18, 'XYZ') // ~55 deg tilt + yaw + roll
+    );
+    const corners = projectSyntheticQRCorners(truePos, trueQuat, qrSize, intrinsics);
+
+    const solved = solvePlanarPnPJS(corners, qrSize, intrinsics);
+    expect(solved).not.toBeNull();
+    expect(solved.rmse).toBeLessThan(0.25);
+
+    const three = cvPoseToThreePose(solved.R_cv, solved.t_cv);
+    expect(three.position.distanceTo(truePos)).toBeLessThan(0.003);
+    expect(three.quaternion.angleTo(trueQuat)).toBeLessThan(0.025);
+  });
+
+  it('aligns Three.js PerspectiveCamera FOV identically to CSS object-fit: cover', () => {
+    const vw = 720;
+    const vh = 1280;
+    const cw = 390;
+    const ch = 844;
+    const cover = computeCoverCameraParams(vw, vh, cw, ch, intrinsics);
+
+    // Project a 3D point via Three.js camera and compare with CSS object-fit: cover pixel position
+    const cam = new THREE.PerspectiveCamera(cover.fov, cover.aspect, 0.01, 10);
+    const p3 = new THREE.Vector3(0.05, 0.08, -0.40);
+    const ndcThree = p3.clone().project(cam);
+
+    const uVideo = intrinsics.fx * (p3.x / -p3.z) + intrinsics.cx;
+    const vVideo = intrinsics.fy * (-p3.y / -p3.z) + intrinsics.cy;
+    const screenX = (uVideo - vw * 0.5) * cover.coverScale + cw * 0.5;
+    const screenY = (vVideo - vh * 0.5) * cover.coverScale + ch * 0.5;
+
+    const threeX = (ndcThree.x * 0.5 + 0.5) * cw;
+    const threeY = (-ndcThree.y * 0.5 + 0.5) * ch;
+
+    expect(Math.abs(threeX - screenX)).toBeLessThan(1e-4);
+    expect(Math.abs(threeY - screenY)).toBeLessThan(1e-4);
+  });
+});
+
+describe('One-Euro Pose Smoothing & Jitter Rejection', () => {
+  it('suppresses stationary pixel jitter under 2mm at 30cm distance', () => {
+    const intrinsics = computeCameraIntrinsics(720, 1280, 62);
+    const qrSize = 0.05;
+    const truePos = new THREE.Vector3(0, 0, -0.30);
+    const trueQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.5, 0.1, 0));
+    const baseCorners = projectSyntheticQRCorners(truePos, trueQuat, qrSize, intrinsics);
+
+    const smoother = new PoseSmoother({ minCutoff: 1.2, beta: 14.0, slerpAlpha: 0.25 });
+    let maxDev = 0;
+
+    for (let f = 0; f < 40; f++) {
+      const jitter = (idx) => Math.sin(f * 2.1 + idx) * 0.9; // +/-0.9px corner noise
+      const noisy = {
+        topLeft: { x: baseCorners.topLeft.x + jitter(0), y: baseCorners.topLeft.y + jitter(1) },
+        topRight: { x: baseCorners.topRight.x + jitter(2), y: baseCorners.topRight.y + jitter(3) },
+        bottomRight: { x: baseCorners.bottomRight.x + jitter(4), y: baseCorners.bottomRight.y + jitter(5) },
+        bottomLeft: { x: baseCorners.bottomLeft.x + jitter(6), y: baseCorners.bottomLeft.y + jitter(7) },
+      };
+      const solved = solvePlanarPnPJS(noisy, qrSize, intrinsics);
+      const three = cvPoseToThreePose(solved.R_cv, solved.t_cv);
+      const res = smoother.update(f * 33, three.position, three.quaternion);
+      if (f > 10) {
+        maxDev = Math.max(maxDev, res.position.distanceTo(truePos));
+      }
+    }
+
+    expect(maxDev).toBeLessThan(0.002); // < 2 mm equivalent at 30 cm!
+  });
+});
+
+describe('Invitation State Machine', () => {
+  const stepSeconds = (sm, totalSec, rotateDeg = 20.0) => {
+    const step = 0.05;
+    let remaining = totalSec;
+    while (remaining > 1e-6) {
+      const dt = Math.min(step, remaining);
+      sm.update(dt, rotateDeg);
+      remaining -= dt;
+    }
+  };
+
+  it('progresses sequentially and resumes without resetting after LOST', () => {
+    const sm = new InvitationStateMachine({
+      cardGrowDurationSec: 1.0,
+      cardOpenDurationSec: 1.0,
+      coupleRiseDurationSec: 1.0,
+      celebrationDurationSec: 2.0,
+    });
+
+    sm.onCameraReady();
+    sm.startScanning();
+    expect(sm.state).toBe(AR_STATES.SCANNING);
+
+    sm.onTargetFound();
+    expect(sm.state).toBe(AR_STATES.QR_FOUND);
+
+    // Advance past qrFoundHold (0.18s) into CARD_GROW
+    stepSeconds(sm, 0.2);
+    expect(sm.state).toBe(AR_STATES.CARD_GROW);
+
+    // Advance halfway through CARD_GROW
+    stepSeconds(sm, 0.5);
+    const snapMid = sm.getSnapshot();
+    expect(snapMid.growProgress).toBeGreaterThan(0.45);
+    expect(snapMid.growProgress).toBeLessThan(0.6);
+
+    // Lose QR for 2 seconds -> state becomes LOST and progress freezes
+    sm.onTargetLost();
+    expect(sm.state).toBe(AR_STATES.LOST);
+    stepSeconds(sm, 2.0);
+    expect(sm.getSnapshot().growProgress).toBeCloseTo(snapMid.growProgress, 4);
+
+    // Re-detect -> resumes seamlessly in CARD_GROW right where it left off!
+    sm.onTargetFound();
+    expect(sm.state).toBe(AR_STATES.CARD_GROW);
+
+    // Finish sequence through CARD_OPEN -> COUPLE_RISE -> CELEBRATION -> ROTATE_LOOP
+    stepSeconds(sm, 0.6);
+    expect(sm.state).toBe(AR_STATES.CARD_OPEN);
+    stepSeconds(sm, 1.1);
+    expect(sm.state).toBe(AR_STATES.COUPLE_RISE);
+    stepSeconds(sm, 1.1);
+    expect(sm.state).toBe(AR_STATES.CELEBRATION);
+    stepSeconds(sm, 2.1);
+    expect(sm.state).toBe(AR_STATES.ROTATE_LOOP);
+
+    const beforeSpin = sm.getSnapshot().coupleSpinAngleRad;
+    stepSeconds(sm, 1.0, 20.0);
+    const afterSpin = sm.getSnapshot().coupleSpinAngleRad;
+    expect(THREE.MathUtils.radToDeg(afterSpin - beforeSpin)).toBeCloseTo(20.0, 2);
+  });
+});
+
+describe('End-to-End QR Generation -> jsQR 4-Corner Detection -> 6DoF Pose', () => {
+  it('decodes generated invitation QR and estimates accurate real-world Z depth', () => {
+    const url = 'https://prathameshpatelmumbai.github.io/AR-WEDDING-QRscanner/';
+    const qr = QRCode.create(url, { errorCorrectionLevel: 'H' });
+    const n = qr.modules.size;
+    const quiet = 6;
+    const cellPx = 8;
+    const imgW = 640;
+    const imgH = 640;
+    const qrSpanPx = n * cellPx;
+    const offset = Math.floor((imgW - qrSpanPx) / 2);
+
+    const rgba = new Uint8ClampedArray(imgW * imgH * 4);
+    rgba.fill(255); // white background
+
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        if (!qr.modules.get(r, c)) continue;
+        const x0 = offset + c * cellPx;
+        const y0 = offset + r * cellPx;
+        for (let dy = 0; dy < cellPx; dy++) {
+          for (let dx = 0; dx < cellPx; dx++) {
+            const idx = ((y0 + dy) * imgW + (x0 + dx)) * 4;
+            rgba[idx] = 20;
+            rgba[idx + 1] = 10;
+            rgba[idx + 2] = 15;
+            rgba[idx + 3] = 255;
+          }
+        }
+      }
+    }
+
+    const decoded = jsQR(rgba, imgW, imgH, { inversionAttempts: 'dontInvert' });
+    expect(decoded).not.toBeNull();
+    expect(decoded.data).toBe(url);
+
+    const intrinsics = computeCameraIntrinsics(imgW, imgH, 62);
+    const qrWidthMeters = 0.05;
+    const corners = {
+      topLeft: decoded.location.topLeftCorner,
+      topRight: decoded.location.topRightCorner,
+      bottomRight: decoded.location.bottomRightCorner,
+      bottomLeft: decoded.location.bottomLeftCorner,
+    };
+
+    const solved = solvePlanarPnPJS(corners, qrWidthMeters, intrinsics);
+    expect(solved).not.toBeNull();
+    expect(solved.rmse).toBeLessThan(2.5);
+
+    const three = cvPoseToThreePose(solved.R_cv, solved.t_cv);
+    // Expected Z distance = fx * physicalWidth / pixelWidth
+    const expectedZ = -(intrinsics.fx * qrWidthMeters) / qrSpanPx;
+    expect(Math.abs(three.position.z - expectedZ)).toBeLessThan(0.005);
+    expect(Math.abs(three.position.x)).toBeLessThan(0.003);
+    expect(Math.abs(three.position.y)).toBeLessThan(0.003);
+    expect(quiet).toBeGreaterThan(0);
+  });
+});

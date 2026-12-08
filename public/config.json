@@ -1,0 +1,75 @@
+{
+  "couple": {
+    "groomName": "Aarav",
+    "brideName": "Meera",
+    "monogram": "A & M",
+    "blessing": "॥ श्री गणेशाय नमः ॥",
+    "subtitle": "Together with their families",
+    "invitationLine": "Request the honour of your presence at the wedding celebration of"
+  },
+  "event": {
+    "date": "Saturday, 12 December 2026",
+    "time": "6:30 PM Onwards • Baraat & Pheras",
+    "venue": "The Royal Rajwada Palace",
+    "city": "Udaipur, Rajasthan",
+    "rsvpNote": "With Love & Warm Regards"
+  },
+  "qr": {
+    "expectedUrl": "auto",
+    "validationMode": "origin-path",
+    "physicalWidthMeters": 0.05,
+    "cardWidthMeters": 0.15,
+    "cardHeightMeters": 0.21,
+    "floatHeightMeters": 0.032,
+    "bobAmplitudeMeters": 0.005,
+    "bobFrequencyHz": 0.65
+  },
+  "tracking": {
+    "mode": "qr",
+    "cameraFovDeg": 62,
+    "detectionFps": 24,
+    "detectionMaxDimension": 640,
+    "lostTimeoutMs": 1100,
+    "useGyroDropoutSmoothing": true,
+    "oneEuro": {
+      "minCutoff": 1.4,
+      "beta": 18.0,
+      "dCutoff": 1.0
+    },
+    "rotationSlerpAlpha": 0.28,
+    "mindar": {
+      "enabled": false,
+      "targetSrc": "./targets/wedding-card.mind"
+    }
+  },
+  "animations": {
+    "cardGrowDurationSec": 1.2,
+    "cardOpenDurationSec": 1.5,
+    "coupleRiseDurationSec": 1.0,
+    "celebrationDurationSec": 3.2,
+    "coupleRotateDegPerSec": 20.0
+  },
+  "colors": {
+    "maroon": "#6E0E24",
+    "deepMaroon": "#3E0614",
+    "gold": "#E5B84B",
+    "brightGold": "#FFD97D",
+    "ivory": "#FDF6E3",
+    "saffron": "#F48C06",
+    "turquoise": "#14B8A6",
+    "blueGlow": "#38BDF8"
+  },
+  "models": {
+    "groom": "./models/groom.glb",
+    "bride": "./models/bride.glb",
+    "popper": "./models/popper.glb",
+    "dracoDecoderPath": "./draco/"
+  },
+  "ui": {
+    "enableAudio": true,
+    "enablePinchZoom": true,
+    "pinchMinScale": 0.8,
+    "pinchMaxScale": 1.2,
+    "allowDemoFallbackButton": true
+  }
+}

@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#3E0614" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>Royal Indian Wedding • WebAR Invitation</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  </head>
+  <body>
+    <div id="app" class="app-root">
+      <!-- Full-bleed mobile camera & transparent WebGL canvas -->
+      <video id="camera-video" class="camera-video" playsinline muted autoplay></video>
+      <canvas id="ar-canvas" class="ar-canvas"></canvas>
+
+      <!-- MindAR fallback container (used only when tracking.mode === 'mindar') -->
+      <div id="mindar-container" class="mindar-container hidden"></div>
+
+      <!-- Mobile UI Overlay -->
+      <div id="mobile-ui" class="mobile-ui hidden">
+        <!-- Top Status Bar -->
+        <header class="top-bar">
+          <div class="brand-pill" id="brand-pill">
+            <span class="brand-dot"></span>
+            <span id="couple-badge">Aarav &amp; Meera</span>
+          </div>
+          <div class="top-actions">
+            <button id="btn-torch" class="icon-btn hidden" aria-label="Toggle flashlight" title="Flashlight">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M9 2h6l-1 7h4l-7 13 1-8H7l2-12z" />
+              </svg>
+            </button>
+            <button id="btn-mute" class="icon-btn" aria-label="Toggle sound" title="Mute / Unmute">
+              <svg id="icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+              </svg>
+              <svg id="icon-sound-off" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                <line x1="23" y1="9" x2="17" y2="15" />
+                <line x1="17" y1="9" x2="23" y2="15" />
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <!-- Center Scan Frame Overlay -->
+        <div id="scan-overlay" class="scan-overlay hidden">
+          <div class="scan-frame">
+            <span class="corner tl"></span>
+            <span class="corner tr"></span>
+            <span class="corner bl"></span>
+            <span class="corner br"></span>
+            <div class="scan-line"></div>
+          </div>
+          <p id="scan-instruction" class="instruction-pill">Point your camera at the QR code</p>
+        </div>
+
+        <!-- Lost Tracking Prompt -->
+        <div id="lost-overlay" class="lost-overlay hidden">
+          <p class="instruction-pill warning">Point at the QR again</p>
+        </div>
+
+        <!-- Toast / Low-light Banner -->
+        <div id="toast-banner" class="toast-banner hidden"></div>
+
+        <!-- Model Preload Progress Bar -->
+        <div id="preload-bar-wrap" class="preload-wrap hidden">
+          <div class="preload-label">
+            <span>Loading 3D Wedding Keepsake…</span>
+            <span id="preload-pct">0%</span>
+          </div>
+          <div class="preload-track">
+            <div id="preload-fill" class="preload-fill"></div>
+          </div>
+        </div>
+
+        <!-- Bottom Action Bar -->
+        <footer class="bottom-bar">
+          <div id="zoom-chip" class="zoom-chip hidden">1.00×</div>
+          <button id="btn-replay" class="action-btn hidden">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="1 4 1 10 7 10" />
+              <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
+            </svg>
+            <span>Replay</span>
+          </button>
+        </footer>
+
+        <!-- Landscape Warning Pill -->
+        <div id="landscape-warning" class="landscape-warning hidden">
+          Please rotate your phone to portrait mode
+        </div>
+
+        <!-- Welcome / Permission Card -->
+        <div id="permission-screen" class="modal-backdrop">
+          <div class="welcome-card">
+            <div class="mandala-emblem">✦</div>
+            <p class="blessing-text" id="welcome-blessing">॥ श्री गणेशाय नमः ॥</p>
+            <h1 class="couple-title" id="welcome-names">Aarav &amp; Meera</h1>
+            <p class="welcome-sub">
+              Point your phone camera at the wedding invitation QR code to reveal a 3D celebration.
+            </p>
+            <div id="permission-error" class="error-box hidden"></div>
+            <button id="btn-start-ar" class="primary-btn">Open Camera &amp; Scan QR</button>
+            <p class="privacy-note">Works directly in your mobile browser • No app needed</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Desktop / Laptop Fallback Screen -->
+      <div id="desktop-fallback" class="desktop-fallback hidden">
+        <div class="desktop-card">
+          <div class="mandala-emblem">✦</div>
+          <p class="blessing-text" id="desktop-blessing">॥ श्री गणेशाय नमः ॥</p>
+          <h1 class="desktop-title">Please open this on your phone</h1>
+          <p class="desktop-sub" id="desktop-couple-sub">
+            Scan this QR code with your phone camera to experience the 3D AR Wedding Invitation.
+          </p>
+          <div class="qr-frame-box">
+            <canvas id="desktop-qr-canvas" width="220" height="220"></canvas>
+          </div>
+          <div class="desktop-actions">
+            <button id="btn-copy-url" class="secondary-btn">Copy Invitation Link</button>
+            <a id="btn-download-qr" class="secondary-btn" download="wedding-ar-qr.png">Download Printable QR</a>
+          </div>
+          <p id="desktop-url-label" class="url-label"></p>
+          <p class="support-note">Requires portrait mobile browser • iOS Safari 16+ or Android Chrome</p>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

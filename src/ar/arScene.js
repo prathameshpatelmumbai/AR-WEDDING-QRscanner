@@ -1,0 +1,260 @@
+import * as THREE from 'three';
+import { createInvitationCard } from './invitationCard.js';
+import { CelebrationEffects } from './celebrationEffects.js';
+import { AR_STATES } from './stateMachine.js';
+
+function easeOutBack(x) {
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+}
+
+/**
+ * Manages the Three.js transparent WebAR overlay, lighting, shadow catcher,
+ * QR-anchored 6DoF hierarchy, card hinge, couple pop-out & celebration.
+ */
+export class WeddingARScene {
+  constructor(canvas, config) {
+    this.canvas = canvas;
+    this.config = config;
+
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      alpha: true,
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setClearColor(0x000000, 0);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+    this.scene = new THREE.Scene();
+
+    // Camera stays fixed at origin looking down -Z; qrAnchorGroup carries 6DoF QR pose
+    this.camera = new THREE.PerspectiveCamera(62, 9 / 16, 0.02, 20);
+    this.camera.position.set(0, 0, 0);
+    this.camera.lookAt(0, 0, -1);
+
+    this._setupLights();
+
+    // Root anchor locked to QR code in 6DoF camera coordinates
+    this.qrAnchorGroup = new THREE.Group();
+    this.qrAnchorGroup.name = 'QRAnchor6DoF';
+    this.qrAnchorGroup.visible = false;
+    this.scene.add(this.qrAnchorGroup);
+
+    // Shadow-catcher right on the physical QR plane (z = 0)
+    const shadowGeo = new THREE.PlaneGeometry(0.42, 0.42);
+    const shadowMat = new THREE.ShadowMaterial({ opacity: 0.34, transparent: true });
+    this.shadowPlane = new THREE.Mesh(shadowGeo, shadowMat);
+    this.shadowPlane.receiveShadow = true;
+    this.shadowPlane.position.set(0, 0, 0.0005);
+    this.qrAnchorGroup.add(this.shadowPlane);
+    this._shadowGeo = shadowGeo;
+    this._shadowMat = shadowMat;
+
+    // Pinch-to-zoom wrapper (bounded +/-20%, strictly anchored to QR)
+    this.pinchGroup = new THREE.Group();
+    this.qrAnchorGroup.add(this.pinchGroup);
+    this.pinchScale = 1.0;
+
+    // Floating stage (~3.2cm above QR + sine bob)
+    this.floatGroup = new THREE.Group();
+    this.pinchGroup.add(this.floatGroup);
+
+    // Invitation Card
+    this.card = createInvitationCard(config);
+    this.floatGroup.add(this.card.group);
+
+    // Couple Stage (rises along +Z out of opened card; rotated +90 deg X so model +Y -> QR +Z)
+    this.coupleAlignGroup = new THREE.Group();
+    this.coupleAlignGroup.rotation.x = Math.PI * 0.5;
+    this.coupleAlignGroup.position.set(-0.012, 0.006, 0.003);
+    this.coupleAlignGroup.visible = false;
+    this.floatGroup.add(this.coupleAlignGroup);
+
+    this.coupleSpinGroup = new THREE.Group();
+    this.coupleAlignGroup.add(this.coupleSpinGroup);
+
+    this.groomAsset = null;
+    this.brideAsset = null;
+
+    // Celebration effects (poppers, confetti, streamers, blue light pops & persistent aura)
+    this.celebration = new CelebrationEffects(config);
+    this.floatGroup.add(this.celebration.group);
+
+    this._lastCardOpacity = 1;
+  }
+
+  _setupLights() {
+    // Warm hemisphere light matching natural indoor/outdoor lighting
+    this.hemiLight = new THREE.HemisphereLight(0xfff4e6, 0x5c2d38, 1.35);
+    this.scene.add(this.hemiLight);
+
+    // Soft directional key light attached relative to scene/anchor
+    this.dirLight = new THREE.DirectionalLight(0xfff1d6, 1.85);
+    this.dirLight.position.set(0.35, 0.55, 0.75);
+    this.dirLight.castShadow = true;
+    this.dirLight.shadow.mapSize.set(1024, 1024);
+    this.dirLight.shadow.camera.near = 0.05;
+    this.dirLight.shadow.camera.far = 2.5;
+    const d = 0.24;
+    this.dirLight.shadow.camera.left = -d;
+    this.dirLight.shadow.camera.right = d;
+    this.dirLight.shadow.camera.top = d;
+    this.dirLight.shadow.camera.bottom = -d;
+    this.dirLight.shadow.bias = -0.0015;
+    this.scene.add(this.dirLight);
+    this.scene.add(this.dirLight.target);
+
+    // Cool subtle rim light to highlight gold edges & blue celebration theme
+    this.rimLight = new THREE.DirectionalLight(0x93c5fd, 0.65);
+    this.rimLight.position.set(-0.4, -0.2, 0.3);
+    this.scene.add(this.rimLight);
+  }
+
+  attachModels(assets) {
+    if (!assets) return;
+
+    if (assets.groom && !this.groomAsset) {
+      this.groomAsset = assets.groom;
+      const g = assets.groom.scene;
+      g.scale.setScalar(0.115); // ~11.5cm cute chibi doll on 15x21cm A5 card
+      g.position.set(-0.029, 0, 0);
+      g.rotation.y = 0.14; // slightly turned inward toward bride
+      this.coupleSpinGroup.add(g);
+    }
+
+    if (assets.bride && !this.brideAsset) {
+      this.brideAsset = assets.bride;
+      const b = assets.bride.scene;
+      b.scale.setScalar(0.112);
+      b.position.set(0.029, 0, 0);
+      b.rotation.y = -0.14; // slightly turned inward toward groom
+      this.coupleSpinGroup.add(b);
+    }
+
+    if (assets.popper) {
+      this.celebration.attachPopperModel(assets.popper);
+    }
+  }
+
+  resize(width, height, fovDeg = null, aspect = null) {
+    const w = Math.max(1, Math.floor(width));
+    const h = Math.max(1, Math.floor(height));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setSize(w, h, false);
+
+    if (fovDeg !== null) this.camera.fov = fovDeg;
+    if (aspect !== null) this.camera.aspect = aspect;
+    else this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  setPinchScale(scale) {
+    const minS = this.config.ui?.pinchMinScale ?? 0.8;
+    const maxS = this.config.ui?.pinchMaxScale ?? 1.2;
+    this.pinchScale = Math.min(maxS, Math.max(minS, scale));
+    this.pinchGroup.scale.setScalar(this.pinchScale);
+  }
+
+  applyAnchorPose(position, quaternion) {
+    this.qrAnchorGroup.position.copy(position);
+    this.qrAnchorGroup.quaternion.copy(quaternion);
+
+    // Keep shadow directional light tracking the QR anchor from slightly upper-right-front
+    const lightOffset = new THREE.Vector3(0.16, 0.22, 0.34).applyQuaternion(quaternion);
+    this.dirLight.position.copy(position).add(lightOffset);
+    this.dirLight.target.position.copy(position);
+    this.dirLight.target.updateMatrixWorld();
+  }
+
+  update(dtSec, timeSec, snapshot) {
+    if (!snapshot.isVisible) {
+      this.qrAnchorGroup.visible = false;
+      return;
+    }
+
+    this.qrAnchorGroup.visible = true;
+
+    // Gentle floating bob 2-4 cm above the QR surface
+    const floatZ = this.config.qr?.floatHeightMeters ?? 0.032;
+    const bobAmp = this.config.qr?.bobAmplitudeMeters ?? 0.005;
+    const bobFreq = this.config.qr?.bobFrequencyHz ?? 0.65;
+    const bobOffset = Math.sin(timeSec * Math.PI * 2 * bobFreq) * bobAmp;
+    this.floatGroup.position.set(0, 0, floatZ + bobOffset);
+
+    // Card scale grow (0 -> 1, easeOutBack)
+    const growScale =
+      snapshot.state === AR_STATES.QR_FOUND
+        ? 0.01
+        : Math.max(0.001, easeOutBack(snapshot.growProgress));
+    this.floatGroup.scale.setScalar(growScale);
+
+    // Card hinge open
+    this.card.setOpenProgress(snapshot.openProgress);
+
+    // Couple springy pop-out rise from inside the card
+    if (snapshot.riseProgress > 0) {
+      this.coupleAlignGroup.visible = true;
+      const r = snapshot.riseProgress;
+      const spring = easeOutBack(r);
+      const popScale = Math.max(0.001, spring);
+      this.coupleAlignGroup.scale.setScalar(popScale);
+
+      // Arc upward during rise and settle neatly at z = 0.004 above card surface
+      const arcBoost = Math.sin(r * Math.PI) * 0.018;
+      this.coupleAlignGroup.position.z = 0.003 + arcBoost;
+
+      // Continuous Y-axis rotation in ROTATE_LOOP (~20 deg/sec)
+      this.coupleSpinGroup.rotation.y = snapshot.coupleSpinAngleRad;
+
+      // Subtle breathing bob + embedded AnimationMixer
+      const breathe = 1 + 0.018 * Math.sin(timeSec * 3.1);
+      this.coupleSpinGroup.scale.set(1, breathe, 1);
+
+      if (snapshot.state !== AR_STATES.LOST) {
+        this.groomAsset?.mixer?.update(dtSec);
+        this.brideAsset?.mixer?.update(dtSec);
+      }
+    } else {
+      this.coupleAlignGroup.visible = false;
+    }
+
+    // Opacity fade when QR tracking is LOST -> resumes smoothly on re-detect
+    const opacity = snapshot.opacity;
+    if (Math.abs(opacity - this._lastCardOpacity) > 0.005) {
+      this.card.setOpacity(opacity);
+      this.groomAsset?.setOpacity(opacity);
+      this.brideAsset?.setOpacity(opacity);
+      this._shadowMat.opacity = 0.34 * opacity;
+      this._lastCardOpacity = opacity;
+    }
+
+    // Show persistent soft blue aura once couple rises/celebrates/loops
+    const showAura =
+      snapshot.riseProgress > 0.5 ||
+      snapshot.isCelebrating ||
+      snapshot.isRotatingLoop;
+    this.celebration.update(dtSec, timeSec, showAura, opacity);
+
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  renderEmpty() {
+    this.qrAnchorGroup.visible = false;
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  dispose() {
+    this.card.dispose();
+    this.celebration.dispose();
+    this._shadowGeo.dispose();
+    this._shadowMat.dispose();
+    this.renderer.dispose();
+  }
+}

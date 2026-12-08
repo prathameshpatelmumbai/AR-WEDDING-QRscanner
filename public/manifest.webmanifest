@@ -1,0 +1,18 @@
+{
+  "name": "Royal Wedding WebAR Invitation",
+  "short_name": "Wedding AR",
+  "description": "6DoF QR-anchored Indian Wedding 3D Invitation Experience",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#3E0614",
+  "theme_color": "#3E0614",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
