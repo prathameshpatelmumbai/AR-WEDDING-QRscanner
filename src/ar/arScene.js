@@ -175,6 +175,21 @@ export class WeddingARScene {
     this.pinchGroup.scale.setScalar(this.pinchScale);
   }
 
+  setCameraWorldQuaternion(quat) {
+    this.camera.position.set(0, 0, 0);
+    this.camera.quaternion.copy(quat);
+    this.camera.updateMatrixWorld();
+  }
+
+  resetAnchor() {
+    this.camera.position.set(0, 0, 0);
+    this.camera.quaternion.identity();
+    this.camera.updateMatrixWorld();
+    this.qrAnchorGroup.visible = false;
+    this.celebration.reset();
+    this.renderer.render(this.scene, this.camera);
+  }
+
   applyAnchorPose(position, quaternion) {
     this.qrAnchorGroup.position.copy(position);
     this.qrAnchorGroup.quaternion.copy(quaternion);

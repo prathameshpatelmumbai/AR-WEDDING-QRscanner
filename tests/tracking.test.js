@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import jsQR from 'jsqr';
 import QRCode from 'qrcode';
 import {
+  cameraPoseToWorldAnchor,
   computeCameraIntrinsics,
   computeCoverCameraParams,
   cvPoseToThreePose,
@@ -272,5 +273,38 @@ describe('End-to-End QR Generation -> jsQR 4-Corner Detection -> 6DoF Pose', () 
     expect(Math.abs(three.position.x)).toBeLessThan(0.003);
     expect(Math.abs(three.position.y)).toBeLessThan(0.003);
     expect(quiet).toBeGreaterThan(0);
+  });
+});
+
+describe('Persistent World-Space QR Anchor & Frustum Visibility', () => {
+  it('stays fixed at spawned world spot and exits view when camera turns away', () => {
+    const qrCamPos = new THREE.Vector3(0, 0, -0.35);
+    const qrCamQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.5, 0, 0));
+    const camSpawnQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.4, 0.6, 0, 'YXZ'));
+
+    const anchor = cameraPoseToWorldAnchor(qrCamPos, qrCamQuat, camSpawnQuat);
+
+    // 1. At spawn camera orientation, anchor projects straight to center (NDC ~ 0,0)
+    const cam = new THREE.PerspectiveCamera(62, 390 / 844, 0.02, 20);
+    cam.quaternion.copy(camSpawnQuat);
+    cam.updateMatrixWorld();
+    const ndcAtSpawn = anchor.position.clone().project(cam);
+    expect(Math.abs(ndcAtSpawn.x)).toBeLessThan(1e-5);
+    expect(Math.abs(ndcAtSpawn.y)).toBeLessThan(1e-5);
+    expect(ndcAtSpawn.z).toBeLessThan(1);
+
+    // 2. Camera turns 65 deg right away from spawned area -> anchor exits horizontal view (|NDC.x| > 1)
+    const turnAway = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -1.15);
+    cam.quaternion.copy(camSpawnQuat).premultiply(turnAway);
+    cam.updateMatrixWorld();
+    const ndcAway = anchor.position.clone().project(cam);
+    expect(Math.abs(ndcAway.x)).toBeGreaterThan(1.0);
+
+    // 3. Camera turns back to spawned area -> anchor returns to center right where spawned
+    cam.quaternion.copy(camSpawnQuat);
+    cam.updateMatrixWorld();
+    const ndcBack = anchor.position.clone().project(cam);
+    expect(Math.abs(ndcBack.x)).toBeLessThan(1e-5);
+    expect(Math.abs(ndcBack.y)).toBeLessThan(1e-5);
   });
 });

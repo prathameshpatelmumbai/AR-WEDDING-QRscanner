@@ -2,13 +2,15 @@ import './styles/main.css';
 import * as THREE from 'three';
 import { CameraManager } from './ar/camera.js';
 import {
+  cameraPoseToWorldAnchor,
   computeCameraIntrinsics,
   computeCoverCameraParams,
   estimateQRPose,
 } from './ar/poseEstimator.js';
 import { PoseSmoother } from './ar/oneEuroFilter.js';
 import { loadOpenCVAsync } from './ar/opencvLoader.js';
-import { GyroDropoutSmoother } from './ar/gyroTracker.js';
+import { WorldOrientationTracker } from './ar/gyroTracker.js';
+import { VisualMotionTracker } from './ar/visualMotionTracker.js';
 import { AssetPreloader } from './ar/modelLoader.js';
 import { AudioManager } from './ar/audioManager.js';
 import { WeddingARScene } from './ar/arScene.js';
@@ -58,6 +60,7 @@ class WeddingWebARApp {
     this.iconSoundOnEl = document.getElementById('icon-sound-on');
     this.iconSoundOffEl = document.getElementById('icon-sound-off');
     this.btnReplayEl = document.getElementById('btn-replay');
+    this.btnRescanEl = document.getElementById('btn-rescan');
     this.zoomChipEl = document.getElementById('zoom-chip');
     this.landscapeWarnEl = document.getElementById('landscape-warning');
 
@@ -65,7 +68,15 @@ class WeddingWebARApp {
     this.arScene = new WeddingARScene(this.canvasEl, config);
     this.preloader = new AssetPreloader(this.arScene.renderer, config);
     this.audio = new AudioManager(config.ui?.enableAudio ?? true);
-    this.gyro = new GyroDropoutSmoother();
+    this.gyro = new WorldOrientationTracker();
+    this.visualTracker = new VisualMotionTracker();
+
+    this.worldAnchor = null;
+    this.anchorLocked = false;
+    this.spawnSettleWindowMs = 350;
+    this._camWorldQuat = new THREE.Quaternion();
+    this._gyroAlignQuat = new THREE.Quaternion();
+    this._hasGyroAlign = false;
 
     this.smoother = new PoseSmoother({
       minCutoff: config.tracking?.oneEuro?.minCutoff ?? 0.85,
@@ -142,6 +153,9 @@ class WeddingWebARApp {
       this.arScene.celebration.reset();
       this.stateMachine.replay();
       this.audio.playCardOpenChime();
+    });
+    this.btnRescanEl?.addEventListener('click', () => {
+      this.rescanTarget();
     });
 
     if (this.config.ui?.enablePinchZoom !== false) {
@@ -512,8 +526,58 @@ class WeddingWebARApp {
 
     this.smoother.update(now, pose.position, pose.quaternion);
 
+    const usePersistentWorldAnchor = this.config.tracking?.persistentWorldAnchor !== false;
+    if (usePersistentWorldAnchor) {
+      const anchoredWithGyro = this.gyro.hasReading;
+      if (anchoredWithGyro) {
+        this.gyro.getCameraQuaternion(this._camWorldQuat);
+        this._hasGyroAlign = true;
+        this._gyroAlignQuat.identity();
+      } else {
+        this._camWorldQuat.copy(this.visualTracker.quat);
+        this._hasGyroAlign = false;
+      }
+      const worldPose = cameraPoseToWorldAnchor(
+        this.smoother.position,
+        this.smoother.quaternion,
+        this._camWorldQuat
+      );
+
+      if (!this.worldAnchor) {
+        this.worldAnchor = {
+          position: worldPose.position,
+          quaternion: worldPose.quaternion,
+          anchoredWithGyro,
+          spawnTimeMs: now,
+        };
+      } else if (!this.anchorLocked) {
+        // Refine world anchor cleanly during initial 350ms settle window
+        this.worldAnchor.position.copy(worldPose.position);
+        this.worldAnchor.quaternion.copy(worldPose.quaternion);
+        this.worldAnchor.anchoredWithGyro = anchoredWithGyro;
+      }
+
+      this.arScene.setCameraWorldQuaternion(this._camWorldQuat);
+      this.arScene.applyAnchorPose(this.worldAnchor.position, this.worldAnchor.quaternion);
+    }
+
     // Reveal immediately (models attach when ready)
     this.stateMachine.onTargetFound();
+  }
+
+  rescanTarget() {
+    this.worldAnchor = null;
+    this.anchorLocked = false;
+    this._hasGyroAlign = false;
+    this._gyroAlignQuat.identity();
+    this.trackedRoi = null;
+    this.missedFrames = 0;
+    this.roiMissedCount = 0;
+    this.lastValidQrMs = 0;
+    this.smoother.reset();
+    this.visualTracker.reset();
+    this.arScene.resetAnchor();
+    this.stateMachine.resetToScanning();
   }
 
   _dispatchQRFrame(now) {
@@ -657,32 +721,79 @@ class WeddingWebARApp {
     const dtSec = Math.min((now - this.lastFrameMs) * 0.001, 0.1);
     this.lastFrameMs = now;
 
-    this._dispatchQRFrame(now);
+    const usePersistentWorldAnchor = this.config.tracking?.persistentWorldAnchor !== false;
 
-    const baseLostMs = this.config.tracking?.lostTimeoutMs ?? 2200;
-    // Allow generous grace during the 4s opening/celebration sequence so autofocus/tilt never cuts it off mid-way
-    const activeState = this.stateMachine.activeSequenceState;
-    const inReveal =
-      activeState === AR_STATES.QR_FOUND ||
-      activeState === AR_STATES.CARD_GROW ||
-      activeState === AR_STATES.CARD_OPEN ||
-      activeState === AR_STATES.COUPLE_RISE ||
-      activeState === AR_STATES.CELEBRATION;
-    const lostTimeoutMs = inReveal ? Math.max(baseLostMs, 3800) : baseLostMs;
-    const sinceDetect = this.lastValidQrMs > 0 ? now - this.lastValidQrMs : Infinity;
-
-    if (this.stateMachine.hasStartedExperience) {
-      if (sinceDetect > lostTimeoutMs) {
-        this.stateMachine.onTargetLost();
-      } else if (sinceDetect > 16) {
-        // Short dropout prediction with velocity decay + optional gyro delta
-        const gyroDelta = this.gyro.enabled ? this.gyro.consumeDeltaQuaternion() : null;
-        this.smoother.predict(now, gyroDelta);
+    if (usePersistentWorldAnchor) {
+      // Lock world anchor permanently after initial 350ms settle window -> no QR needed ever again!
+      if (this.worldAnchor && !this.anchorLocked && now - this.worldAnchor.spawnTimeMs >= this.spawnSettleWindowMs) {
+        this.anchorLocked = true;
       }
-    }
 
-    if (this.smoother.hasPose) {
-      this.arScene.applyAnchorPose(this.smoother.position, this.smoother.quaternion);
+      if (!this.anchorLocked) {
+        this._dispatchQRFrame(now);
+      }
+
+      if (this.worldAnchor) {
+        if (this.gyro.hasReading) {
+          this.gyro.getCameraQuaternion(this._camWorldQuat);
+          // If gyro started after pre-gyro spawn, align gyro to current visual frame without moving worldAnchor
+          if (!this._hasGyroAlign) {
+            this._gyroAlignQuat
+              .copy(this.visualTracker.quat)
+              .multiply(this._camWorldQuat.clone().invert());
+            this._hasGyroAlign = true;
+          }
+          if (!this.worldAnchor.anchoredWithGyro) {
+            this._camWorldQuat.premultiply(this._gyroAlignQuat).normalize();
+          }
+        } else {
+          // Fallback visual rotation tracking if phone lacks gyro or iOS motion permission was denied
+          this.visualTracker.updateFromVideo(
+            this.videoEl,
+            this.config.tracking?.cameraFovDeg ?? 62,
+            now
+          );
+          this._camWorldQuat.copy(this.visualTracker.quat);
+        }
+
+        this.arScene.setCameraWorldQuaternion(this._camWorldQuat);
+        this.arScene.applyAnchorPose(this.worldAnchor.position, this.worldAnchor.quaternion);
+      } else {
+        // Pre-spawn: keep visual tracker synced to baseline
+        if (!this.gyro.hasReading) {
+          this.visualTracker.updateFromVideo(
+            this.videoEl,
+            this.config.tracking?.cameraFovDeg ?? 62,
+            now
+          );
+        }
+      }
+    } else {
+      this._dispatchQRFrame(now);
+
+      const baseLostMs = this.config.tracking?.lostTimeoutMs ?? 2200;
+      const activeState = this.stateMachine.activeSequenceState;
+      const inReveal =
+        activeState === AR_STATES.QR_FOUND ||
+        activeState === AR_STATES.CARD_GROW ||
+        activeState === AR_STATES.CARD_OPEN ||
+        activeState === AR_STATES.COUPLE_RISE ||
+        activeState === AR_STATES.CELEBRATION;
+      const lostTimeoutMs = inReveal ? Math.max(baseLostMs, 3800) : baseLostMs;
+      const sinceDetect = this.lastValidQrMs > 0 ? now - this.lastValidQrMs : Infinity;
+
+      if (this.stateMachine.hasStartedExperience) {
+        if (sinceDetect > lostTimeoutMs) {
+          this.stateMachine.onTargetLost();
+        } else if (sinceDetect > 16) {
+          const gyroDelta = this.gyro.enabled ? this.gyro.consumeDeltaQuaternion() : null;
+          this.smoother.predict(now, gyroDelta);
+        }
+      }
+
+      if (this.smoother.hasPose) {
+        this.arScene.applyAnchorPose(this.smoother.position, this.smoother.quaternion);
+      }
     }
 
     const snap = this.stateMachine.update(
@@ -725,6 +836,7 @@ class WeddingWebARApp {
     this.lostOverlayEl.classList.toggle('hidden', !isLost);
     this.brandPillEl.classList.toggle('locked', this.stateMachine.hasStartedExperience && !isLost);
     this.btnReplayEl.classList.toggle('hidden', !this.stateMachine.hasStartedExperience);
+    this.btnRescanEl?.classList.toggle('hidden', !this.stateMachine.hasStartedExperience || this.isDemoMode);
 
     if (nextState === AR_STATES.CARD_OPEN && prevState === AR_STATES.CARD_GROW) {
       this.audio.playCardOpenChime();

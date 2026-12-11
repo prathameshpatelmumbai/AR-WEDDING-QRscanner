@@ -95,6 +95,16 @@ export class InvitationStateMachine {
     this.setState(AR_STATES.CARD_GROW);
   }
 
+  resetToScanning() {
+    this.hasStartedExperience = false;
+    this.stateElapsed = 0;
+    this.celebrationTriggered = false;
+    this.lostFade = 0;
+    this.coupleSpinAngleRad = 0;
+    this.activeSequenceState = AR_STATES.QR_FOUND;
+    this.setState(AR_STATES.SCANNING);
+  }
+
   /**
    * Advance sequence clock. When in LOST, freezes animation sequence progress
    * and fades visibility smoothly; resumes seamlessly upon re-detection.

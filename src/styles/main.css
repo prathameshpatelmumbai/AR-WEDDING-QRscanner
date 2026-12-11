@@ -325,24 +325,31 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  min-height: 52px;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-height: 50px;
 }
 
 .action-btn {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  min-height: 48px;
-  padding: 0 20px;
+  gap: 7px;
+  min-height: 46px;
+  padding: 0 16px;
   border-radius: 999px;
   border: 1px solid var(--gold);
   background: linear-gradient(135deg, rgba(110, 14, 36, 0.92), rgba(62, 6, 20, 0.94));
   color: var(--bright-gold);
-  font-size: 0.95rem;
+  font-size: 0.9rem;
   font-weight: 600;
   cursor: pointer;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+
+.action-btn.secondary-action {
+  border-color: rgba(229, 184, 75, 0.5);
+  background: rgba(28, 5, 11, 0.82);
+  color: var(--ivory);
 }
 
 .action-btn svg {

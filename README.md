@@ -108,7 +108,7 @@ Outputs `public/qr/wedding-qr-printable.png` (1200×1200 px) and `public/qr/wedd
 - [ ] **6DoF Translation & Orbit:** Move phone left/right/closer/farther and walk 180° around the table; verify the card & couple remain glued to the QR plane with no screen-center drifting.
 - [ ] **Steep Tilt (up to 60°):** Tilt phone smoothly up to 60° off-normal; verify pose stays stable without planar flipping.
 - [ ] **Fast Pan / Shake:** Pan rapidly across the QR and stop; verify One-Euro adaptive filter snaps swiftly then settles with `< 2 mm` jitter at 30 cm.
-- [ ] **Partial Occlusion & Resume:** Cover the QR with your hand for `> 1.5 s` mid-animation (`CARD_OPEN` or `COUPLE_RISE`); verify `"Point at the QR again"` appears and uncovers **resume from the exact same animation stage** without restarting.
+- [ ] **Persistent World Anchor (No QR Needed After Spawn):** Scan the QR once, then completely remove/cover the QR; verify the card, couple, and confetti finish playing smoothly in place. Turn the phone away from the spawned spot and verify the 3D scene leaves the screen, then turn back and verify it reappears at the exact spot. Tap **Rescan** to re-anchor at a new location.
 - [ ] **Dim Light & Torch:** Test in dim evening light; verify low-light banner appears and Torch toggle works on Android Chrome.
 - [ ] **Cross-Browser Mobile:** Verify portrait `100dvh` layout, audio unlock on first tap, mute toggle, replay button, and real-time 2-finger pinch resizing (`0.45×–2.40×`) on **iOS Safari 16+** and **Android Chrome**.
 - [ ] **Desktop Fallback:** Open the URL on laptop/desktop; verify `"Please open this on your phone"` screen renders with scannable QR to the same URL.

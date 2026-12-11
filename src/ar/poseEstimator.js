@@ -381,6 +381,16 @@ export function cvPoseToThreePose(R_cv, t_cv) {
 }
 
 /**
+ * Convert a camera-relative 6DoF QR pose into a fixed 3D World-Space anchor
+ * using the phone camera's world orientation quaternion at spawn time.
+ */
+export function cameraPoseToWorldAnchor(camPos, camQuat, cameraWorldQuat) {
+  const position = camPos.clone().applyQuaternion(cameraWorldQuat);
+  const quaternion = cameraWorldQuat.clone().multiply(camQuat).normalize();
+  return { position, quaternion };
+}
+
+/**
  * Solve 6DoF QR pose using OpenCV.js SOLVEPNP_IPPE_SQUARE when loaded,
  * falling back seamlessly to our pure-JS planar homography + LM solver.
  */

@@ -120,6 +120,7 @@ export class CelebrationEffects {
 
     this.confettiMesh = new THREE.InstancedMesh(geo, mat, this.confettiCount);
     this.confettiMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.confettiMesh.frustumCulled = false;
     this.confettiMesh.visible = false;
 
     const palette = [
@@ -160,6 +161,7 @@ export class CelebrationEffects {
 
     this.streamerMesh = new THREE.InstancedMesh(geo, mat, this.streamerCount);
     this.streamerMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.streamerMesh.frustumCulled = false;
     this.streamerMesh.visible = false;
 
     const palette = [

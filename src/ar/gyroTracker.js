@@ -1,16 +1,21 @@
 import * as THREE from 'three';
 
 /**
- * Optional DeviceOrientation helper used ONLY to smooth brief QR detection dropouts.
- * Never acts as a primary tracker.
+ * Smooth 3DoF IMU camera orientation tracker for iOS Safari & Android Chrome.
+ * Maps DeviceOrientation (alpha, beta, gamma) + screen orientation into Three.js
+ * world-space camera quaternions with shortest-arc SLERP smoothing.
  */
-export class GyroDropoutSmoother {
-  constructor() {
+export class WorldOrientationTracker {
+  constructor(slerpAlpha = 0.35) {
     this.enabled = false;
     this.listening = false;
-    this.currentQuat = new THREE.Quaternion();
-    this.prevQuat = new THREE.Quaternion();
     this.hasReading = false;
+    this.slerpAlpha = slerpAlpha;
+    this.permissionDenied = false;
+
+    this.rawQuat = new THREE.Quaternion();
+    this.smoothedQuat = new THREE.Quaternion();
+    this.prevQuat = new THREE.Quaternion();
 
     this._euler = new THREE.Euler();
     this._q0 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5)); // -PI/2 around X
@@ -20,23 +25,41 @@ export class GyroDropoutSmoother {
     this._onOrientation = this._onOrientation.bind(this);
   }
 
-  async requestAndStart() {
+  /**
+   * Must be invoked synchronously inside a user tap handler before any await for iOS Safari.
+   */
+  requestAndStart() {
     if (typeof window === 'undefined' || !('DeviceOrientationEvent' in window)) {
-      return false;
+      return Promise.resolve(false);
     }
-    try {
-      if (typeof DeviceOrientationEvent.requestPermission === 'function') {
-        const res = await DeviceOrientationEvent.requestPermission();
-        if (res !== 'granted') return false;
-      }
+
+    const startListening = () => {
       if (!this.listening) {
         window.addEventListener('deviceorientation', this._onOrientation, { passive: true });
         this.listening = true;
       }
       this.enabled = true;
       return true;
+    };
+
+    try {
+      if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+        return DeviceOrientationEvent.requestPermission()
+          .then((res) => {
+            if (res === 'granted') {
+              return startListening();
+            }
+            this.permissionDenied = true;
+            return false;
+          })
+          .catch(() => {
+            this.permissionDenied = true;
+            return false;
+          });
+      }
+      return Promise.resolve(startListening());
     } catch {
-      return false;
+      return Promise.resolve(false);
     }
   }
 
@@ -47,39 +70,39 @@ export class GyroDropoutSmoother {
     const gamma = THREE.MathUtils.degToRad(event.gamma);
     const orient = THREE.MathUtils.degToRad(window.screen?.orientation?.angle || window.orientation || 0);
 
-    // Standard W3C DeviceOrientation -> Three.js camera quaternion
+    // Standard W3C DeviceOrientation -> Three.js camera world quaternion
     this._euler.set(beta, alpha, -gamma, 'YXZ');
-    this.currentQuat.setFromEuler(this._euler);
-    this.currentQuat.multiply(this._q0);
+    this.rawQuat.setFromEuler(this._euler);
+    this.rawQuat.multiply(this._q0);
     this._q1.setFromAxisAngle(new THREE.Vector3(0, 0, 1), -orient);
-    this.currentQuat.multiply(this._q1);
+    this.rawQuat.multiply(this._q1).normalize();
 
     if (!this.hasReading) {
-      this.prevQuat.copy(this.currentQuat);
+      this.smoothedQuat.copy(this.rawQuat);
+      this.prevQuat.copy(this.rawQuat);
       this.hasReading = true;
+    } else {
+      if (this.smoothedQuat.dot(this.rawQuat) < 0) {
+        this.rawQuat.set(-this.rawQuat.x, -this.rawQuat.y, -this.rawQuat.z, -this.rawQuat.w);
+      }
+      this.smoothedQuat.slerp(this.rawQuat, this.slerpAlpha).normalize();
     }
   }
 
-  /**
-   * Call on every valid QR pose frame to sync baseline without applying gyro delta.
-   */
+  getCameraQuaternion(out = new THREE.Quaternion()) {
+    return out.copy(this.smoothedQuat);
+  }
+
   syncBaseline() {
     if (this.hasReading) {
-      this.prevQuat.copy(this.currentQuat);
+      this.prevQuat.copy(this.smoothedQuat);
     }
   }
 
-  /**
-   * Returns small camera-space delta rotation since last frame during dropouts.
-   */
   consumeDeltaQuaternion() {
     if (!this.enabled || !this.hasReading) return null;
-    // Relative camera rotation from prev -> current: delta = current * inv(prev)
-    // Because world object rotates opposite to camera rotation: objDelta = inv(delta)
-    this._delta.copy(this.prevQuat).invert().multiply(this.currentQuat).invert();
-    this.prevQuat.copy(this.currentQuat);
-
-    // Clamp suspicious sensor spikes
+    this._delta.copy(this.prevQuat).invert().multiply(this.smoothedQuat).invert();
+    this.prevQuat.copy(this.smoothedQuat);
     const angle = 2 * Math.acos(Math.min(1, Math.abs(this._delta.w)));
     if (angle > 0.25) return null;
     return this._delta;
@@ -94,3 +117,6 @@ export class GyroDropoutSmoother {
     this.hasReading = false;
   }
 }
+
+// Keep alias export for backwards compatibility
+export { WorldOrientationTracker as GyroDropoutSmoother };
