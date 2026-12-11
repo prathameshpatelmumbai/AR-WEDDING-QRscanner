@@ -196,6 +196,49 @@ export class SurfaceDetector {
     return maxDev;
   }
 
+  /**
+   * Detect cliff edges / table-to-floor drop-offs & sharp multi-surface split inside the square ROI
+   * by checking quadrant luminance continuity and variance balance (supports glass & printed books).
+   */
+  _measureQuadBalance(buf, w) {
+    const qMeans = [];
+    const qStds = [];
+    const half = w >> 1;
+
+    for (let qy = 0; qy < 2; qy++) {
+      for (let qx = 0; qx < 2; qx++) {
+        const y0 = qy * half + 4;
+        const y1 = (qy + 1) * half - 4;
+        const x0 = qx * half + 4;
+        const x1 = (qx + 1) * half - 4;
+        let s = 0;
+        let s2 = 0;
+        let cnt = 0;
+        for (let y = y0; y < y1; y++) {
+          const row = y * w;
+          for (let x = x0; x < x1; x++) {
+            const v = buf[row + x];
+            s += v;
+            s2 += v * v;
+            cnt++;
+          }
+        }
+        const m = s / Math.max(1, cnt);
+        qMeans.push(m);
+        qStds.push(Math.sqrt(Math.max(0, s2 / Math.max(1, cnt) - m * m)));
+      }
+    }
+
+    const minM = Math.min(...qMeans);
+    const maxM = Math.max(...qMeans);
+    const minS = Math.min(...qStds);
+    const maxS = Math.max(...qStds);
+
+    const meanJump = maxM - minM;
+    const stdRatio = maxS / Math.max(4, minS);
+    return { meanJump, stdRatio };
+  }
+
   analyzeLumaBuffer(lumaArr, { cameraWorldQuat, hasGyro = false, downDot = 0.7 } = {}, dtMs = 65) {
     const n = this.currLuma.length;
     this.currLuma.set(lumaArr);
@@ -216,6 +259,7 @@ export class SurfaceDetector {
     const meanLuma = sum / n;
     const stdLuma = Math.sqrt(Math.max(0, sumSq / n - meanLuma * meanLuma));
     const motionDelta = this.prevLuma ? diffSum / n : 3;
+    const quadBalance = this._measureQuadBalance(this.currLuma, this.patchSize);
 
     let planarDispersion = 0;
     if (this.prevLuma) {
@@ -230,13 +274,33 @@ export class SurfaceDetector {
     this.prevLuma.set(this.currLuma);
 
     return this._evaluateSignals(
-      { meanLuma, stdLuma, motionDelta, planarDispersion: this.emaDispersion, cameraWorldQuat, hasGyro, downDot },
+      {
+        meanLuma,
+        stdLuma,
+        motionDelta,
+        planarDispersion: this.emaDispersion,
+        meanJump: quadBalance.meanJump,
+        stdRatio: quadBalance.stdRatio,
+        cameraWorldQuat,
+        hasGyro,
+        downDot,
+      },
       dtMs
     );
   }
 
   _evaluateSignals(
-    { meanLuma, stdLuma, motionDelta, planarDispersion, cameraWorldQuat, hasGyro, downDot },
+    {
+      meanLuma,
+      stdLuma,
+      motionDelta,
+      planarDispersion,
+      meanJump = 0,
+      stdRatio = 1,
+      cameraWorldQuat,
+      hasGyro,
+      downDot,
+    },
     dtMs
   ) {
     let gyroSpeedRadSec = 0;
@@ -251,10 +315,12 @@ export class SurfaceDetector {
 
     // Lighting gate rejects covered/pitch-black lenses while cleanly allowing transparent glass or white tables
     const lightingOk = meanLuma >= 14 && !(stdLuma < 1.1 && meanLuma < 24);
-    const tiltOk = !hasGyro || downDot >= 0.16;
-    const maxMotion = hasGyro ? 12.5 : 8.5;
-    const steadyOk = motionDelta < maxMotion && gyroSpeedRadSec < 0.85;
-    const planarOk = planarDispersion < 2.6;
+    const tiltOk = !hasGyro || downDot >= 0.22;
+    const maxMotion = hasGyro ? 10.5 : 7.5;
+    const steadyOk = motionDelta < maxMotion && gyroSpeedRadSec < 0.65;
+    const planarOk = planarDispersion < 2.2;
+    // Reject sharp edge-of-table / abyss split when half of square differs drastically in both bright & texture
+    const surfaceContinuous = !(meanJump > 58 && stdRatio > 3.6);
 
     const dtSec = dtMs * 0.001;
     let reason = 'scanning';
@@ -265,7 +331,10 @@ export class SurfaceDetector {
     } else if (!tiltOk) {
       this.confidence = Math.max(0, this.confidence - dtSec * 1.8);
       reason = 'tilt';
-    } else if (!planarOk && gyroSpeedRadSec < 0.85) {
+    } else if (!surfaceContinuous) {
+      this.confidence = Math.max(0, this.confidence - dtSec * 0.9);
+      reason = 'edge';
+    } else if (!planarOk && gyroSpeedRadSec < 0.65) {
       this.confidence = Math.max(0, this.confidence - dtSec * 0.85);
       reason = 'uneven';
     } else if (!steadyOk) {
@@ -273,15 +342,15 @@ export class SurfaceDetector {
       this.confidence = Math.max(0, this.confidence - dtSec * bleed);
       reason = 'moving';
     } else {
-      // Steady coherent flat surface ramps 0 -> 1 cleanly in ~0.6s
-      this.confidence = Math.min(1, this.confidence + dtSec * 1.68);
+      // Verified coherent steady flat surface ramps 0 -> 1 cleanly in ~0.7s
+      this.confidence = Math.min(1, this.confidence + dtSec * 1.45);
     }
 
     if (!this.isLocked && this.confidence >= 0.98) {
       this.isLocked = true;
     } else if (
       this.isLocked &&
-      (!lightingOk || (hasGyro && downDot < 0.07) || this.confidence < 0.25)
+      (!lightingOk || (hasGyro && downDot < 0.1) || this.confidence < 0.25)
     ) {
       this.isLocked = false;
     }

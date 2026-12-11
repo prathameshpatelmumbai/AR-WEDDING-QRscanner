@@ -677,7 +677,7 @@ class WeddingWebARApp {
     if (this.gyro.hasReading) {
       this.gyro.getCameraQuaternion(this._camWorldQuat, now);
     }
-    this.visualTracker.cameraWorldPos.set(0, 0, 0);
+    this.visualTracker.captureAnchorKeyframe(this._camWorldQuat);
     this.visualTracker.prevLuma = null;
     this.visualTracker.prevGyroQuat = this._camWorldQuat.clone();
 
@@ -704,6 +704,7 @@ class WeddingWebARApp {
     const msgMap = {
       dark: 'More light needed to detect flat surface',
       tilt: 'Tilt phone down toward any flat surface',
+      edge: 'Center square away from table edges',
       moving: 'Hold steady over table, bed, glass or book…',
       uneven: 'Aim directly over a flat, uncluttered surface',
       scanning: 'Identifying flat surface…',
@@ -745,6 +746,9 @@ class WeddingWebARApp {
       },
       now
     );
+    if (!this.isDemoMode && typeof surf.meanLuma === 'number') {
+      this.arScene.adaptNaturalLighting(surf.meanLuma);
+    }
 
     this.pendingSurfacePose = {
       position: surfacePose.position,
@@ -958,7 +962,7 @@ class WeddingWebARApp {
               this._camWorldQuat.premultiply(this._gyroAlignQuat).normalize();
             }
 
-            // Visual-Inertial Odometry: recover 3DoF lateral/depth translation during mid & fast motions
+            // Visual-Inertial Odometry: shake-gated 3DoF camera translation + keyframe drift lock
             const vio = this.visualTracker.trackFrame(
               this.videoEl,
               {
@@ -966,9 +970,11 @@ class WeddingWebARApp {
                 hasGyro: true,
                 sceneDepthMeters: sceneDepth,
                 fovDeg,
+                isShaking: this.gyro.isShaking(),
               },
               now
             );
+            this.arScene.adaptNaturalLighting(vio.meanLuma);
             this.arScene.setCameraWorldPose(vio.cameraWorldPos, this._camWorldQuat);
           } else {
             // Gyroless fallback: pyramidal sub-pixel visual orientation tracking (fixed pitch sign)
@@ -982,6 +988,7 @@ class WeddingWebARApp {
               now
             );
             this._camWorldQuat.copy(vio.quat);
+            this.arScene.adaptNaturalLighting(vio.meanLuma);
             this.arScene.setCameraWorldPose(vio.cameraWorldPos, this._camWorldQuat);
           }
 

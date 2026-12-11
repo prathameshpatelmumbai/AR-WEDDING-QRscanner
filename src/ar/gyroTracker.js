@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 
 /**
- * Low-latency 3DoF IMU camera orientation tracker for iOS Safari & Android Chrome.
- * Combines speed-adaptive quaternion SLERP (zero lag during mid/fast phone pans,
- * rock-steady damping at rest) with bounded angular-rate render-sync lead prediction.
+ * Shake-stabilized 3DoF IMU camera orientation tracker for iOS Safari & Android Chrome.
+ * - Filters hand tremor and high-frequency shake reversals without overshoot
+ * - Keeps fast directional pans crisp via speed-adaptive SLERP + bounded forward lead
  */
 export class WorldOrientationTracker {
-  constructor(baseSlerpAlpha = 0.34) {
+  constructor(baseSlerpAlpha = 0.28) {
     this.enabled = false;
     this.listening = false;
     this.hasReading = false;
@@ -20,7 +20,10 @@ export class WorldOrientationTracker {
 
     this.lastOrientMs = 0;
     this._angAxis = new THREE.Vector3(0, 1, 0);
+    this._prevAngAxis = new THREE.Vector3(0, 1, 0);
+    this._hasPrevAxis = false;
     this._angSpeedRadSec = 0;
+    this._shakeScore = 0; // 0 = calm/directional pan, 1 = rapid back-and-forth shake
 
     this._euler = new THREE.Euler();
     this._q0 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5)); // -PI/2 around X
@@ -98,16 +101,16 @@ export class WorldOrientationTracker {
       this.prevQuat.copy(this.rawQuat);
       this.lastOrientMs = nowMs;
       this._angSpeedRadSec = 0;
+      this._shakeScore = 0;
+      this._hasPrevAxis = false;
       this.hasReading = true;
       return;
     }
 
-    // Enforce shortest-arc hemisphere relative to current smoothed quaternion
     if (this.smoothedQuat.dot(this.rawQuat) < 0) {
       this.rawQuat.set(-this.rawQuat.x, -this.rawQuat.y, -this.rawQuat.z, -this.rawQuat.w);
     }
 
-    // Track instantaneous camera-local angular velocity for inter-frame lead prediction
     const dtSec = THREE.MathUtils.clamp((nowMs - this.lastOrientMs) * 0.001, 0.004, 0.08);
     this._dq.copy(this.prevRawQuat).invert().multiply(this.rawQuat).normalize();
     if (this._dq.w < 0) {
@@ -117,36 +120,74 @@ export class WorldOrientationTracker {
     const dqAngle = 2 * Math.atan2(dqSin, this._dq.w);
     const instSpeed = dqAngle / dtSec;
 
-    if (dqSin > 1e-5 && instSpeed < 12.0) {
-      this._angAxis.set(this._dq.x / dqSin, this._dq.y / dqSin, this._dq.z / dqSin).normalize();
+    if (dqSin > 1e-4 && instSpeed < 12.0) {
+      const invSin = 1 / dqSin;
+      const ax = this._dq.x * invSin;
+      const ay = this._dq.y * invSin;
+      const az = this._dq.z * invSin;
+
+      if (this._hasPrevAxis && dqAngle > 0.003) {
+        const align =
+          ax * this._prevAngAxis.x + ay * this._prevAngAxis.y + az * this._prevAngAxis.z;
+        if (align < 0.25 && instSpeed > 0.45) {
+          // Rapid direction reversal -> phone is shaking back-and-forth; raise damping
+          this._shakeScore = Math.min(1, this._shakeScore + 0.48);
+        } else {
+          this._shakeScore = Math.max(0, this._shakeScore - 0.14);
+        }
+      }
+
+      this._prevAngAxis.set(ax, ay, az);
+      this._hasPrevAxis = true;
+      this._angAxis.set(ax, ay, az);
       this._angSpeedRadSec = this._angSpeedRadSec * 0.45 + instSpeed * 0.55;
-    } else if (instSpeed < 0.05) {
-      this._angSpeedRadSec *= 0.5;
+    } else {
+      this._angSpeedRadSec *= 0.45;
+      this._shakeScore = Math.max(0, this._shakeScore - 0.1);
     }
+
     this.prevRawQuat.copy(this.rawQuat);
     this.lastOrientMs = nowMs;
 
-    // Speed-adaptive SLERP: rock steady at rest, zero lag on medium & fast phone turns
     const stepDot = Math.min(1, Math.abs(this.smoothedQuat.dot(this.rawQuat)));
     const stepAngle = 2 * Math.acos(stepDot);
-    const adaptiveAlpha =
-      stepAngle < 0.004
-        ? this.baseSlerpAlpha
-        : THREE.MathUtils.clamp(this.baseSlerpAlpha + stepAngle * 14.5, this.baseSlerpAlpha, 0.96);
+
+    let adaptiveAlpha;
+    if (this._shakeScore > 0.35) {
+      // During oscillatory shaking, absorb jitter strongly instead of vibrating the model
+      adaptiveAlpha = THREE.MathUtils.clamp(0.28 + stepAngle * 4.5, 0.26, 0.58);
+    } else if (stepAngle < 0.0028) {
+      // Micro hand-tremor deadband smoothing when holding steady
+      adaptiveAlpha = this.baseSlerpAlpha * 0.72;
+    } else {
+      adaptiveAlpha = THREE.MathUtils.clamp(
+        this.baseSlerpAlpha + stepAngle * 14.5,
+        this.baseSlerpAlpha,
+        0.95
+      );
+    }
 
     this.smoothedQuat.slerp(this.rawQuat, adaptiveAlpha).normalize();
   }
 
   getCameraQuaternion(out = new THREE.Quaternion(), nowMs = performance.now()) {
-    if (!this.hasReading || this._angSpeedRadSec < 0.08) {
+    // Only apply forward lead on smooth directional pans (never during oscillatory shakes!)
+    if (!this.hasReading || this._angSpeedRadSec < 0.12 || this._shakeScore > 0.25) {
       return out.copy(this.smoothedQuat);
     }
-    // Compensate OS fusion + render pipeline latency (bounded strictly to <= 24ms / 0.045 rad)
     const sinceOrientSec = Math.max(0, (nowMs - this.lastOrientMs) * 0.001);
-    const leadSec = THREE.MathUtils.clamp(sinceOrientSec + 0.008, 0, 0.024);
-    const predAngle = Math.min(0.045, this._angSpeedRadSec * leadSec);
+    const leadSec = THREE.MathUtils.clamp(sinceOrientSec + 0.008, 0, 0.02);
+    const predAngle = Math.min(0.042, this._angSpeedRadSec * leadSec);
     this._leadQuat.setFromAxisAngle(this._angAxis, predAngle);
     return out.copy(this.smoothedQuat).multiply(this._leadQuat).normalize();
+  }
+
+  getAngularSpeed() {
+    return this._angSpeedRadSec;
+  }
+
+  isShaking() {
+    return this._shakeScore > 0.35 || this._angSpeedRadSec > 2.2;
   }
 
   syncBaseline() {

@@ -20,8 +20,8 @@
     "physicalWidthMeters": 0.05,
     "cardWidthMeters": 0.105,
     "cardHeightMeters": 0.148,
-    "floatHeightMeters": 0.024,
-    "bobAmplitudeMeters": 0.0035,
+    "floatHeightMeters": 0.008,
+    "bobAmplitudeMeters": 0.0014,
     "bobFrequencyHz": 0.65
   },
   "tracking": {

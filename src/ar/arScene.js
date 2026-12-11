@@ -33,8 +33,9 @@ export class WeddingARScene {
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = true;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.08;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this._lightEma = 1.0;
 
     this._emaFrameMs = 16.7;
     this._lowPerfFrames = 0;
@@ -44,6 +45,7 @@ export class WeddingARScene {
     this._lastViewportH = 844;
 
     this.scene = new THREE.Scene();
+    this._buildNaturalEnvironment();
 
     // Camera stays fixed at origin looking down -Z; qrAnchorGroup carries 6DoF QR pose
     this.camera = new THREE.PerspectiveCamera(62, 9 / 16, 0.02, 20);
@@ -58,9 +60,9 @@ export class WeddingARScene {
     this.qrAnchorGroup.visible = false;
     this.scene.add(this.qrAnchorGroup);
 
-    // Shadow-catcher right on the physical QR plane (z = 0)
-    const shadowGeo = new THREE.PlaneGeometry(0.30, 0.30);
-    const shadowMat = new THREE.ShadowMaterial({ opacity: 0.34, transparent: true });
+    // Shadow-catcher right on the physical surface plane (z = 0)
+    const shadowGeo = new THREE.PlaneGeometry(0.52, 0.52);
+    const shadowMat = new THREE.ShadowMaterial({ opacity: 0.44, transparent: true });
     this.shadowPlane = new THREE.Mesh(shadowGeo, shadowMat);
     this.shadowPlane.receiveShadow = true;
     this.shadowPlane.position.set(0, 0, 0.0005);
@@ -73,6 +75,9 @@ export class WeddingARScene {
     this.qrAnchorGroup.add(this.pinchGroup);
     this.pinchScale = 1.0;
     this.userRotationRad = 0;
+
+    // Grounded soft contact AO shadow beneath the card & cover on the surface
+    this._setupContactShadow();
 
     // 2D/3D Surface Borderline Reticle shown after QR scan while locking a flat surface
     this._setupSurfaceReticle();
@@ -108,31 +113,106 @@ export class WeddingARScene {
     this._lastCardOpacity = 1;
   }
 
+  _buildNaturalEnvironment() {
+    try {
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 64;
+      const ctx = c.getContext('2d');
+      const grad = ctx.createLinearGradient(0, 0, 0, 64);
+      grad.addColorStop(0.0, '#eef5ff');  // soft daylight zenith
+      grad.addColorStop(0.42, '#fff5e4'); // warm natural interior walls
+      grad.addColorStop(0.52, '#ffe4b5'); // horizon bounce for metallic gold foil glint
+      grad.addColorStop(0.75, '#7c5c4a'); // warm wood/table bounce
+      grad.addColorStop(1.0, '#3e2723');  // deep warm ground shadow
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 128, 64);
+
+      // Add a soft sunlit window highlight patch for realistic satin/gold reflection
+      const sunGrad = ctx.createRadialGradient(92, 18, 2, 92, 18, 24);
+      sunGrad.addColorStop(0, 'rgba(255, 252, 240, 0.95)');
+      sunGrad.addColorStop(1, 'rgba(255, 252, 240, 0)');
+      ctx.fillStyle = sunGrad;
+      ctx.fillRect(64, 0, 64, 48);
+
+      const envTex = new THREE.CanvasTexture(c);
+      envTex.mapping = THREE.EquirectangularReflectionMapping;
+      envTex.colorSpace = THREE.SRGBColorSpace;
+
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      this._envRT = pmrem.fromEquirectangular(envTex);
+      this.scene.environment = this._envRT.texture;
+      if ('environmentIntensity' in this.scene) {
+        this.scene.environmentIntensity = 0.42;
+      }
+      envTex.dispose();
+      pmrem.dispose();
+    } catch {
+      this._envRT = null;
+    }
+  }
+
+  _setupContactShadow() {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d');
+    const grad = ctx.createRadialGradient(128, 128, 18, 128, 128, 124);
+    grad.addColorStop(0.0, 'rgba(10, 4, 6, 0.62)');
+    grad.addColorStop(0.52, 'rgba(14, 6, 8, 0.34)');
+    grad.addColorStop(0.82, 'rgba(14, 6, 8, 0.08)');
+    grad.addColorStop(1.0, 'rgba(14, 6, 8, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 256);
+
+    this._contactTex = new THREE.CanvasTexture(c);
+    this._contactGeo = new THREE.PlaneGeometry(0.145, 0.195);
+    this._contactMat = new THREE.MeshBasicMaterial({
+      map: this._contactTex,
+      transparent: true,
+      opacity: 0.52,
+      depthWrite: false,
+    });
+    this.contactShadowMesh = new THREE.Mesh(this._contactGeo, this._contactMat);
+    this.contactShadowMesh.position.set(0, 0, 0.0008);
+    this.pinchGroup.add(this.contactShadowMesh);
+  }
+
   _setupLights() {
-    // Warm hemisphere light matching natural indoor/outdoor lighting
-    this.hemiLight = new THREE.HemisphereLight(0xfff4e6, 0x5c2d38, 1.35);
+    // Natural daylight + warm interior floor bounce
+    this.hemiLight = new THREE.HemisphereLight(0xfff8ee, 0x6b4c3e, 1.18);
     this.scene.add(this.hemiLight);
 
-    // Soft directional key light attached relative to scene/anchor
-    this.dirLight = new THREE.DirectionalLight(0xfff1d6, 1.85);
-    this.dirLight.position.set(0.28, 0.44, 0.62);
+    // Warm sunlight / soft key lamp casting realistic feathered shadow onto surface
+    this.dirLight = new THREE.DirectionalLight(0xfff4e0, 1.92);
+    this.dirLight.position.set(0.24, 0.36, 0.56);
     this.dirLight.castShadow = true;
-    this.dirLight.shadow.mapSize.set(512, 512);
+    this.dirLight.shadow.mapSize.set(1024, 1024);
     this.dirLight.shadow.camera.near = 0.04;
-    this.dirLight.shadow.camera.far = 2.0;
-    const d = 0.16;
+    this.dirLight.shadow.camera.far = 2.2;
+    const d = 0.25;
     this.dirLight.shadow.camera.left = -d;
     this.dirLight.shadow.camera.right = d;
     this.dirLight.shadow.camera.top = d;
     this.dirLight.shadow.camera.bottom = -d;
-    this.dirLight.shadow.bias = -0.0015;
+    this.dirLight.shadow.bias = -0.0008;
+    this.dirLight.shadow.normalBias = 0.0018;
+    this.dirLight.shadow.radius = 2.5;
     this.scene.add(this.dirLight);
     this.scene.add(this.dirLight.target);
 
-    // Cool subtle rim light to highlight gold edges & blue celebration theme
-    this.rimLight = new THREE.DirectionalLight(0x93c5fd, 0.65);
-    this.rimLight.position.set(-0.4, -0.2, 0.3);
+    // Soft cool sky fill light so shaded sides keep subtle natural depth
+    this.rimLight = new THREE.DirectionalLight(0xcbe4ff, 0.48);
+    this.rimLight.position.set(-0.38, -0.18, 0.32);
     this.scene.add(this.rimLight);
+  }
+
+  adaptNaturalLighting(meanLuma = 128) {
+    const target = THREE.MathUtils.clamp(meanLuma / 145, 0.68, 1.24);
+    this._lightEma = this._lightEma * 0.94 + target * 0.06;
+    this.hemiLight.intensity = 1.18 * this._lightEma;
+    this.dirLight.intensity = 1.92 * this._lightEma;
+    this.renderer.toneMappingExposure = 1.04 + 0.12 * (this._lightEma - 0.85);
   }
 
   attachModels(assets) {
@@ -372,8 +452,8 @@ export class WeddingARScene {
     this.qrAnchorGroup.position.copy(position);
     this.qrAnchorGroup.quaternion.copy(quaternion);
 
-    // Keep shadow directional light tracking the QR anchor from slightly upper-right-front
-    const lightOffset = new THREE.Vector3(0.16, 0.22, 0.34).applyQuaternion(quaternion);
+    // Keep shadow directional light casting diagonal realistic shadow onto the physical surface
+    const lightOffset = new THREE.Vector3(0.18, 0.22, 0.36).applyQuaternion(quaternion);
     this.dirLight.position.copy(position).add(lightOffset);
     this.dirLight.target.position.copy(position);
     this.dirLight.target.updateMatrixWorld();
@@ -419,9 +499,9 @@ export class WeddingARScene {
 
     this.qrAnchorGroup.visible = true;
 
-    // Gentle floating bob ~2.4cm above the QR surface
-    const floatZ = this.config.qr?.floatHeightMeters ?? 0.024;
-    const bobAmp = this.config.qr?.bobAmplitudeMeters ?? 0.0035;
+    // Subtle surface hover (~8mm) keeps card grounded with realistic contact & directional shadow
+    const floatZ = this.config.qr?.floatHeightMeters ?? 0.008;
+    const bobAmp = this.config.qr?.bobAmplitudeMeters ?? 0.0014;
     const bobFreq = this.config.qr?.bobFrequencyHz ?? 0.65;
     const bobOffset = Math.sin(timeSec * Math.PI * 2 * bobFreq) * bobAmp;
     this.floatGroup.position.set(0, 0, floatZ + bobOffset);
@@ -432,6 +512,16 @@ export class WeddingARScene {
         ? 0.01
         : Math.max(0.001, easeOutBack(snapshot.growProgress));
     this.floatGroup.scale.setScalar(growScale);
+
+    // Grow and widen soft contact AO shadow smoothly as cover hinges open
+    const opacity = snapshot.opacity;
+    if (this.contactShadowMesh) {
+      const baseScale = Math.min(1.05, growScale);
+      const openWiden = 1.0 + 0.68 * snapshot.openProgress;
+      this.contactShadowMesh.scale.set(baseScale * openWiden, baseScale, 1);
+      this.contactShadowMesh.position.x = -0.042 * snapshot.openProgress * baseScale;
+      this._contactMat.opacity = 0.52 * Math.min(1, growScale) * opacity;
+    }
 
     // Card hinge open
     this.card.setOpenProgress(snapshot.openProgress);
@@ -472,7 +562,6 @@ export class WeddingARScene {
     }
 
     // Opacity fade when QR tracking is LOST -> resumes smoothly on re-detect
-    const opacity = snapshot.opacity;
     if (Math.abs(opacity - this._lastCardOpacity) > 0.005) {
       this.card.setOpacity(opacity);
       if (this.coupleCutoutMat) {
@@ -480,7 +569,7 @@ export class WeddingARScene {
       }
       this.groomAsset?.setOpacity(opacity);
       this.brideAsset?.setOpacity(opacity);
-      this._shadowMat.opacity = 0.34 * opacity;
+      this._shadowMat.opacity = 0.44 * opacity;
       this._lastCardOpacity = opacity;
     }
 
@@ -513,6 +602,10 @@ export class WeddingARScene {
     this.card.dispose();
     this.coupleCutoutGeo?.dispose();
     this.coupleCutoutMat?.dispose();
+    this._envRT?.dispose();
+    this._contactTex?.dispose();
+    this._contactGeo?.dispose();
+    this._contactMat?.dispose();
     this._reticleTex?.dispose();
     this._reticleGeo?.dispose();
     this._reticleMat?.dispose();

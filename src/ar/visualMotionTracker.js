@@ -1,8 +1,6 @@
 import * as THREE from 'three';
+import { OneEuroFilter3D } from './oneEuroFilter.js';
 
-/**
- * Compute median of a numeric array without mutating input.
- */
 function medianOf(arr) {
   if (!arr.length) return 0;
   const sorted = arr.slice().sort((a, b) => a - b);
@@ -11,12 +9,10 @@ function medianOf(arr) {
 }
 
 /**
- * 2-Level Coarse-to-Fine Pyramidal Sub-Pixel Optical Tracker & Visual-Inertial Odometry (VIO).
- * - Fine pyramid level (~160px max dim, aspect-locked to camera) + 2x2 coarse level (~80px)
- * - Shi-Tomasi gradient patch selection + Zero-Mean SAD (exposure invariant) + parabolic sub-pixel fit
- * - When IMU gyro is present: de-rotates expected optical flow using exact quaternion projection
- *   to recover real 3DoF camera translation (lateral/vertical/depth shifts) on mid/fast motions
- * - When IMU gyro is unavailable: tracks fast rotations up to ~450 deg/sec with fixed pitch sign
+ * Shake-Proof 2-Level Coarse-to-Fine Pyramidal Optical Tracker & Keyframe VIO (6DoF).
+ * - Filters out rapid wrist shakes / motion-blur frames so shaking never knocks the 3D anchor loose
+ * - Captures spawn-time visual keyframe features to eliminate long-term coordinate drift
+ * - Smooths recovered 3D camera position through a tuned OneEuroFilter3D
  */
 export class VisualMotionTracker {
   constructor() {
@@ -37,18 +33,30 @@ export class VisualMotionTracker {
     this.prevCoarse = null;
     this.currCoarse = new Uint8Array(this.cw * this.ch);
 
+    // Spawn keyframe reference for zero-drift visual lock
+    this.keyframeLuma = null;
+    this.keyframeCoarse = null;
+    this.keyframeFeatures = [];
+    this.keyframeQuat = null;
+    this.pendingKeyframeCapture = false;
+
     this.prevGyroQuat = null;
     this.yawRad = 0;
     this.pitchRad = 0;
     this.quat = new THREE.Quaternion();
+    this._rawCamWorldPos = new THREE.Vector3(0, 0, 0);
     this.cameraWorldPos = new THREE.Vector3(0, 0, 0);
+    this.posFilter = new OneEuroFilter3D(1.5, 14.0, 1.0);
     this.maxWorkspaceRadius = 0.75;
+    this.lastMeanLuma = 128;
 
     this._euler = new THREE.Euler(0, 0, 0, 'YXZ');
     this._dq = new THREE.Quaternion();
     this._vec = new THREE.Vector3();
     this._dPosCam = new THREE.Vector3();
+    this._kfWorldPos = new THREE.Vector3();
     this.lastSampleMs = 0;
+    this.lastTrackMs = 0;
   }
 
   _configureResolution(videoW, videoH) {
@@ -68,6 +76,9 @@ export class VisualMotionTracker {
     }
     this.prevLuma = null;
     this.prevCoarse = null;
+    this.keyframeLuma = null;
+    this.keyframeCoarse = null;
+    this.keyframeFeatures = [];
     this.currLuma = new Uint8Array(this.w * this.h);
     this.currCoarse = new Uint8Array(this.cw * this.ch);
   }
@@ -77,19 +88,20 @@ export class VisualMotionTracker {
     const cw = this.cw;
     const ch = this.ch;
     for (let cy = 0; cy < ch; cy++) {
-      const r0 = (cy * 2) * fw;
+      const r0 = cy * 2 * fw;
       const r1 = r0 + fw;
       const crow = cy * cw;
       for (let cx = 0; cx < cw; cx++) {
         const fx = cx * 2;
-        coarse[crow + cx] = (fine[r0 + fx] + fine[r0 + fx + 1] + fine[r1 + fx] + fine[r1 + fx + 1]) >> 2;
+        coarse[crow + cx] =
+          (fine[r0 + fx] + fine[r0 + fx + 1] + fine[r1 + fx] + fine[r1 + fx + 1]) >> 2;
       }
     }
   }
 
-  _selectGridFeatures(luma, w, h, searchCoarseX, searchCoarseY) {
-    const marginX = Math.max(12, searchCoarseX * 2 + 5);
-    const marginY = Math.max(14, searchCoarseY * 2 + 5);
+  _selectGridFeatures(luma, w, h, scx, scy) {
+    const marginX = Math.max(12, scx * 2 + 5);
+    const marginY = Math.max(14, scy * 2 + 5);
     const usableW = w - marginX * 2;
     const usableH = h - marginY * 2;
     if (usableW < 16 || usableH < 16) return [];
@@ -116,7 +128,6 @@ export class VisualMotionTracker {
           for (let x = xStart + 1; x < xEnd - 1; x += 2) {
             const dx = Math.abs(luma[row + x + 1] - luma[row + x - 1]);
             const dy = Math.abs(luma[(y + 1) * w + x] - luma[(y - 1) * w + x]);
-            // Corner-like score blends total gradient + min axis edge
             const score = dx + dy + Math.min(dx, dy);
             if (score > bestScore) {
               bestScore = score;
@@ -131,18 +142,16 @@ export class VisualMotionTracker {
         }
       }
     }
-
     return features;
   }
 
   _patchMean(img, w, cx, cy, r) {
     let sum = 0;
-    let cnt = 0;
+    const cnt = (2 * r + 1) * (2 * r + 1);
     for (let by = -r; by <= r; by++) {
       const row = (cy + by) * w;
       for (let bx = -r; bx <= r; bx++) {
         sum += img[row + cx + bx];
-        cnt++;
       }
     }
     return sum / cnt;
@@ -159,8 +168,7 @@ export class VisualMotionTracker {
         sumC += curr[row2 + mx2 + bx];
       }
     }
-    const meanC = sumC / cnt;
-    const meanDiff = meanP - meanC;
+    const meanDiff = meanP - sumC / cnt;
 
     let sad = 0;
     for (let by = -r; by <= r; by++) {
@@ -173,29 +181,19 @@ export class VisualMotionTracker {
     return sad;
   }
 
-  _matchFeaturesPyramid() {
+  _matchFeaturesAgainst(refFine, refCoarse, features, currFine, currCoarse) {
     const w = this.w;
     const h = this.h;
     const cw = this.cw;
-    const ch = this.ch;
-
     const scx = Math.min(9, Math.max(4, Math.floor((w - 28) / 4)));
     const scy = Math.min(10, Math.max(4, Math.floor((h - 32) / 4)));
-
-    const features = this._selectGridFeatures(this.prevLuma, w, h, scx, scy);
-    if (features.length < 3) return [];
+    if (!features || features.length < 3) return [];
 
     const matched = [];
-    const prevC = this.prevCoarse;
-    const currC = this.currCoarse;
-    const prevF = this.prevLuma;
-    const currF = this.currLuma;
-
     for (const [fx0, fy0] of features) {
       const cx0 = fx0 >> 1;
       const cy0 = fy0 >> 1;
 
-      // Level 1: Coarse search (-sc..+sc)
       let bestCx = 0;
       let bestCy = 0;
       let bestCSad = Infinity;
@@ -207,7 +205,7 @@ export class VisualMotionTracker {
             const r1 = (cy0 + by) * cw;
             const r2 = (cy0 + dcy + by) * cw;
             for (let bx = -1; bx <= 1; bx++) {
-              sad += Math.abs(prevC[r1 + cx0 + bx] - currC[r2 + cx0 + dcx + bx]);
+              sad += Math.abs(refCoarse[r1 + cx0 + bx] - currCoarse[r2 + cx0 + dcx + bx]);
             }
           }
           if (sad < bestCSad) {
@@ -218,7 +216,6 @@ export class VisualMotionTracker {
         }
       }
 
-      // Coarse +/-1 refinement
       const baseCx = bestCx;
       const baseCy = bestCy;
       for (let oy = -1; oy <= 1; oy++) {
@@ -230,7 +227,7 @@ export class VisualMotionTracker {
             const r1 = (cy0 + by) * cw;
             const r2 = (cy0 + dcy + by) * cw;
             for (let bx = -1; bx <= 1; bx++) {
-              sad += Math.abs(prevC[r1 + cx0 + bx] - currC[r2 + cx0 + dcx + bx]);
+              sad += Math.abs(refCoarse[r1 + cx0 + bx] - currCoarse[r2 + cx0 + dcx + bx]);
             }
           }
           if (sad < bestCSad) {
@@ -241,11 +238,10 @@ export class VisualMotionTracker {
         }
       }
 
-      // Level 2: Fine ZSAD (7x7 patch around 2*coarseBest)
       const fSeedX = bestCx * 2;
       const fSeedY = bestCy * 2;
       const rFine = 3;
-      const meanP = this._patchMean(prevF, w, fx0, fy0, rFine);
+      const meanP = this._patchMean(refFine, w, fx0, fy0, rFine);
       const maxFx = w - rFine - 2 - fx0;
       const minFx = rFine + 1 - fx0;
       const maxFy = h - rFine - 2 - fy0;
@@ -261,7 +257,7 @@ export class VisualMotionTracker {
         for (let ox = -2; ox <= 2; ox++) {
           const dx = Math.max(minFx, Math.min(maxFx, fSeedX + ox));
           const dy = Math.max(minFy, Math.min(maxFy, fSeedY + oy));
-          const cost = this._zsad(prevF, currF, w, fx0, fy0, dx, dy, rFine, meanP);
+          const cost = this._zsad(refFine, currFine, w, fx0, fy0, dx, dy, rFine, meanP);
           gridCosts[gi++] = cost;
           if (cost < bestCost) {
             bestCost = cost;
@@ -271,57 +267,163 @@ export class VisualMotionTracker {
         }
       }
 
-      // Distinctness check against surrounding ring costs (accepts stationary 0,0 OR moving)
       const outerRingAvg =
         (gridCosts[0] + gridCosts[4] + gridCosts[20] + gridCosts[24]) * 0.25;
       if (bestCost > outerRingAvg * 0.86 && outerRingAvg - bestCost < 90) {
         continue;
       }
 
-      // Sub-pixel 1D parabolic refinement
       let subX = 0;
       let subY = 0;
       if (bestDx - 1 >= minFx && bestDx + 1 <= maxFx) {
-        const sL = this._zsad(prevF, currF, w, fx0, fy0, bestDx - 1, bestDy, rFine, meanP);
-        const sR = this._zsad(prevF, currF, w, fx0, fy0, bestDx + 1, bestDy, rFine, meanP);
+        const sL = this._zsad(refFine, currFine, w, fx0, fy0, bestDx - 1, bestDy, rFine, meanP);
+        const sR = this._zsad(refFine, currFine, w, fx0, fy0, bestDx + 1, bestDy, rFine, meanP);
         const denomX = 2 * (sL - 2 * bestCost + sR);
         if (denomX > 1) subX = THREE.MathUtils.clamp((sL - sR) / denomX, -0.5, 0.5);
       }
       if (bestDy - 1 >= minFy && bestDy + 1 <= maxFy) {
-        const sU = this._zsad(prevF, currF, w, fx0, fy0, bestDx, bestDy - 1, rFine, meanP);
-        const sD = this._zsad(prevF, currF, w, fx0, fy0, bestDx, bestDy + 1, rFine, meanP);
+        const sU = this._zsad(refFine, currFine, w, fx0, fy0, bestDx, bestDy - 1, rFine, meanP);
+        const sD = this._zsad(refFine, currFine, w, fx0, fy0, bestDx, bestDy + 1, rFine, meanP);
         const denomY = 2 * (sU - 2 * bestCost + sD);
         if (denomY > 1) subY = THREE.MathUtils.clamp((sU - sD) / denomY, -0.5, 0.5);
       }
 
-      matched.push({
-        x: fx0,
-        y: fy0,
-        dx: bestDx + subX,
-        dy: bestDy + subY,
+      matched.push({ x: fx0, y: fy0, dx: bestDx + subX, dy: bestDy + subY });
+    }
+    return matched;
+  }
+
+  _decomposeSimilarity(matches, refQuat, currQuat, focalPx, cx, cy, sceneDepthMeters) {
+    if (!matches || matches.length < 4) return null;
+
+    this._dq.copy(currQuat).invert().multiply(refQuat).normalize();
+    const resList = [];
+
+    for (const m of matches) {
+      this._vec.set((m.x - cx) / focalPx, -(m.y - cy) / focalPx, -1).applyQuaternion(this._dq);
+      const uRot = cx + focalPx * (this._vec.x / -this._vec.z);
+      const vRot = cy - focalPx * (this._vec.y / -this._vec.z);
+      resList.push({
+        x: m.x,
+        y: m.y,
+        rx: m.dx - (uRot - m.x),
+        ry: m.dy - (vRot - m.y),
       });
     }
 
-    return matched;
+    const medRx = medianOf(resList.map((r) => r.rx));
+    const medRy = medianOf(resList.map((r) => r.ry));
+
+    const coarseScales = [];
+    for (const r of resList) {
+      const ox0 = r.x - cx;
+      const oy0 = r.y - cy;
+      const r0Sq = ox0 * ox0 + oy0 * oy0;
+      if (r0Sq > 196) {
+        const ox1 = ox0 + (r.rx - medRx);
+        const oy1 = oy0 + (r.ry - medRy);
+        const sc = (ox0 * ox1 + oy0 * oy1) / r0Sq;
+        if (sc > 0.8 && sc < 1.25) coarseScales.push(sc);
+      }
+    }
+    const coarseScale = coarseScales.length >= 4 ? medianOf(coarseScales) : 1.0;
+
+    const inliers = [];
+    const residuals = [];
+    for (const r of resList) {
+      const predRx = medRx + (coarseScale - 1.0) * (r.x - cx);
+      const predRy = medRy + (coarseScale - 1.0) * (r.y - cy);
+      const err = Math.hypot(r.rx - predRx, r.ry - predRy);
+      if (err < 2.2) {
+        inliers.push(r);
+        residuals.push(err);
+      }
+    }
+    if (inliers.length < 4) return null;
+
+    const spread = medianOf(residuals);
+    let sumRx = 0;
+    let sumRy = 0;
+    for (const inl of inliers) {
+      sumRx += inl.rx;
+      sumRy += inl.ry;
+    }
+    const meanRx = sumRx / inliers.length;
+    const meanRy = sumRy / inliers.length;
+
+    const scaleRatios = [];
+    for (const inl of inliers) {
+      const ox0 = inl.x - cx;
+      const oy0 = inl.y - cy;
+      const r0Sq = ox0 * ox0 + oy0 * oy0;
+      if (r0Sq > 196) {
+        const ox1 = ox0 + (inl.rx - meanRx);
+        const oy1 = oy0 + (inl.ry - meanRy);
+        const ratio = (ox0 * ox1 + oy0 * oy1) / r0Sq;
+        if (ratio > 0.85 && ratio < 1.18) scaleRatios.push(ratio);
+      }
+    }
+
+    let scaleRatio = scaleRatios.length >= 4 ? medianOf(scaleRatios) : 1.0;
+    if (Math.abs(scaleRatio - 1.0) < 0.005) scaleRatio = 1.0;
+    scaleRatio = THREE.MathUtils.clamp(scaleRatio, 0.90, 1.12);
+
+    const shiftMagPx = Math.hypot(meanRx, meanRy);
+    const effRx = shiftMagPx < 0.16 ? 0 : meanRx;
+    const effRy = shiftMagPx < 0.16 ? 0 : meanRy;
+    const Z = THREE.MathUtils.clamp(sceneDepthMeters, 0.24, 0.9);
+
+    const dCam = new THREE.Vector3(
+      -(effRx * Z) / focalPx,
+      +(effRy * Z) / focalPx,
+      -Z * (1.0 - 1.0 / scaleRatio)
+    );
+
+    return { dCam, inliers: inliers.length, spread };
+  }
+
+  captureAnchorKeyframe(camQuat) {
+    this.keyframePosReset();
+    this.pendingKeyframeCapture = true;
+    this.keyframeQuat = camQuat ? camQuat.clone() : new THREE.Quaternion();
+  }
+
+  keyframePosReset() {
+    this._rawCamWorldPos.set(0, 0, 0);
+    this.cameraWorldPos.set(0, 0, 0);
+    this.posFilter.reset();
+    this.keyframeLuma = null;
+    this.keyframeCoarse = null;
+    this.keyframeFeatures = [];
   }
 
   reset() {
     this.prevLuma = null;
     this.prevCoarse = null;
     this.prevGyroQuat = null;
+    this.keyframePosReset();
+    this.pendingKeyframeCapture = false;
+    this.keyframeQuat = null;
     this.yawRad = 0;
     this.pitchRad = 0;
     this.quat.identity();
-    this.cameraWorldPos.set(0, 0, 0);
+    this.lastMeanLuma = 128;
     this.lastSampleMs = 0;
+    this.lastTrackMs = 0;
   }
 
-  /**
-   * Process a pre-extracted fine luma buffer (useful both from live canvas & unit tests).
-   */
   trackLumaFrame(
     lumaArr,
-    { w, h, fovDeg = 62, cameraWorldQuat = null, hasGyro = false, sceneDepthMeters = 0.38 } = {}
+    {
+      w,
+      h,
+      fovDeg = 62,
+      cameraWorldQuat = null,
+      hasGyro = false,
+      sceneDepthMeters = 0.38,
+      isShaking = false,
+      nowMs = performance.now(),
+    } = {}
   ) {
     if (w !== this.w || h !== this.h) {
       this._configureResolution(w, h);
@@ -329,179 +431,182 @@ export class VisualMotionTracker {
     this.currLuma.set(lumaArr);
     this._downsample2x2(this.currLuma, this.currCoarse);
 
+    // Lightweight scene mean brightness (step 4 for < 0.02ms)
+    let lumSum = 0;
+    let lumCnt = 0;
+    for (let i = 0; i < this.currLuma.length; i += 4) {
+      lumSum += this.currLuma[i];
+      lumCnt++;
+    }
+    this.lastMeanLuma = lumCnt > 0 ? lumSum / lumCnt : 128;
+
+    const scx = Math.min(9, Math.max(4, Math.floor((this.w - 28) / 4)));
+    const scy = Math.min(10, Math.max(4, Math.floor((this.h - 32) / 4)));
+
+    if (this.pendingKeyframeCapture) {
+      this.keyframeLuma = new Uint8Array(this.currLuma);
+      this.keyframeCoarse = new Uint8Array(this.currCoarse);
+      this.keyframeFeatures = this._selectGridFeatures(this.keyframeLuma, this.w, this.h, scx, scy);
+      if (cameraWorldQuat) this.keyframeQuat = cameraWorldQuat.clone();
+      this.pendingKeyframeCapture = false;
+    }
+
     if (!this.prevLuma || !this.prevCoarse) {
       this.prevLuma = new Uint8Array(this.currLuma);
       this.prevCoarse = new Uint8Array(this.currCoarse);
-      if (hasGyro && cameraWorldQuat) {
-        this.prevGyroQuat = cameraWorldQuat.clone();
-      }
-      return { quat: this.quat, cameraWorldPos: this.cameraWorldPos, inliers: 0 };
+      if (hasGyro && cameraWorldQuat) this.prevGyroQuat = cameraWorldQuat.clone();
+      this.lastTrackMs = nowMs;
+      return { quat: this.quat, cameraWorldPos: this.cameraWorldPos, inliers: 0, meanLuma: this.lastMeanLuma };
     }
 
-    const matches = this._matchFeaturesPyramid();
+    const dtSec = this.lastTrackMs > 0 ? THREE.MathUtils.clamp((nowMs - this.lastTrackMs) * 0.001, 0.008, 0.1) : 0.032;
+    this.lastTrackMs = nowMs;
+
+    const features = this._selectGridFeatures(this.prevLuma, this.w, this.h, scx, scy);
+    const matches = this._matchFeaturesAgainst(
+      this.prevLuma,
+      this.prevCoarse,
+      features,
+      this.currLuma,
+      this.currCoarse
+    );
+
     const focalPx = (this.h * 0.5) / Math.tan(THREE.MathUtils.degToRad(fovDeg * 0.5));
     const cx = this.w * 0.5;
     const cy = this.h * 0.5;
-
     let inlierCount = 0;
 
-    if (matches.length >= 3) {
-      if (hasGyro && cameraWorldQuat) {
-        if (!this.prevGyroQuat) {
-          this.prevGyroQuat = cameraWorldQuat.clone();
+    if (hasGyro && cameraWorldQuat) {
+      if (!this.prevGyroQuat) this.prevGyroQuat = cameraWorldQuat.clone();
+
+      const stepAngle = cameraWorldQuat.angleTo(this.prevGyroQuat);
+      const stepRate = stepAngle / dtSec;
+      const frameBlurredOrShaking = isShaking || stepRate > 1.85 || stepAngle > 0.06;
+
+      if (!frameBlurredOrShaking && matches.length >= 4) {
+        const sim = this._decomposeSimilarity(
+          matches,
+          this.prevGyroQuat,
+          cameraWorldQuat,
+          focalPx,
+          cx,
+          cy,
+          sceneDepthMeters
+        );
+        if (sim && sim.spread < 1.2) {
+          inlierCount = sim.inliers;
+          const stepLen = sim.dCam.length();
+          if (stepLen > 0.075) sim.dCam.multiplyScalar(0.075 / stepLen);
+          sim.dCam.applyQuaternion(cameraWorldQuat);
+          this._rawCamWorldPos.add(sim.dCam);
         }
-        // dQ_cam maps points from previous camera frame into current camera frame
-        this._dq.copy(cameraWorldQuat).invert().multiply(this.prevGyroQuat).normalize();
+      }
 
-        const resList = [];
-        for (const m of matches) {
-          this._vec.set((m.x - cx) / focalPx, -(m.y - cy) / focalPx, -1).applyQuaternion(this._dq);
-          const uRot = cx + focalPx * (this._vec.x / -this._vec.z);
-          const vRot = cy - focalPx * (this._vec.y / -this._vec.z);
-          const rotDx = uRot - m.x;
-          const rotDy = vRot - m.y;
-
-          resList.push({
-            x: m.x,
-            y: m.y,
-            rx: m.dx - rotDx,
-            ry: m.dy - rotDy,
-            rotDx,
-            rotDy,
-          });
-        }
-
-        const medRx = medianOf(resList.map((r) => r.rx));
-        const medRy = medianOf(resList.map((r) => r.ry));
-
-        // First estimate coarse radial scale ratio around optical center so real forward/back Z zooms stay inliers
-        const coarseScales = [];
-        for (const r of resList) {
-          const ox0 = r.x - cx;
-          const oy0 = r.y - cy;
-          const r0Sq = ox0 * ox0 + oy0 * oy0;
-          if (r0Sq > 196) {
-            const ox1 = ox0 + (r.rx - medRx);
-            const oy1 = oy0 + (r.ry - medRy);
-            const sc = (ox0 * ox1 + oy0 * oy1) / r0Sq;
-            if (sc > 0.8 && sc < 1.25) coarseScales.push(sc);
-          }
-        }
-        const coarseScale = coarseScales.length >= 4 ? medianOf(coarseScales) : 1.0;
-
-        // Filter outliers relative to similarity motion (translation + zoom scale)
-        const inliers = resList.filter((r) => {
-          const predRx = medRx + (coarseScale - 1.0) * (r.x - cx);
-          const predRy = medRy + (coarseScale - 1.0) * (r.y - cy);
-          return Math.hypot(r.rx - predRx, r.ry - predRy) < 2.2;
-        });
-        inlierCount = inliers.length;
-
-        if (inlierCount >= 4) {
-          let sumRx = 0;
-          let sumRy = 0;
-          for (const inl of inliers) {
-            sumRx += inl.rx;
-            sumRy += inl.ry;
-          }
-          const meanRx = sumRx / inlierCount;
-          const meanRy = sumRy / inlierCount;
-
-          // Refined radial expansion scale ratio across similarity-validated inliers
-          const scaleRatios = [];
-          for (const inl of inliers) {
-            const ox0 = inl.x - cx;
-            const oy0 = inl.y - cy;
-            const r0Sq = ox0 * ox0 + oy0 * oy0;
-            if (r0Sq > 196) {
-              const ox1 = ox0 + (inl.rx - meanRx);
-              const oy1 = oy0 + (inl.ry - meanRy);
-              const ratio = (ox0 * ox1 + oy0 * oy1) / r0Sq;
-              if (ratio > 0.85 && ratio < 1.18) scaleRatios.push(ratio);
-            }
-          }
-
-          let scaleRatio = scaleRatios.length >= 4 ? medianOf(scaleRatios) : 1.0;
-          if (Math.abs(scaleRatio - 1.0) < 0.005) scaleRatio = 1.0;
-          scaleRatio = THREE.MathUtils.clamp(scaleRatio, 0.90, 1.12);
-
-          const shiftMagPx = Math.hypot(meanRx, meanRy);
-          const effectiveRx = shiftMagPx < 0.16 ? 0 : meanRx;
-          const effectiveRy = shiftMagPx < 0.16 ? 0 : meanRy;
-
-          if (effectiveRx !== 0 || effectiveRy !== 0 || scaleRatio !== 1.0) {
-            const Z = THREE.MathUtils.clamp(sceneDepthMeters, 0.24, 0.9);
-            this._dPosCam.set(
-              -(effectiveRx * Z) / focalPx,
-              +(effectiveRy * Z) / focalPx,
-              -Z * (1.0 - 1.0 / scaleRatio)
-            );
-            const stepLen = this._dPosCam.length();
-            if (stepLen > 0.075) {
-              this._dPosCam.multiplyScalar(0.075 / stepLen);
-            }
-            this._dPosCam.applyQuaternion(cameraWorldQuat);
-            this.cameraWorldPos.add(this._dPosCam);
-
-            const radius = this.cameraWorldPos.length();
-            if (radius > this.maxWorkspaceRadius) {
-              this.cameraWorldPos.multiplyScalar(this.maxWorkspaceRadius / radius);
-            }
-          }
-        }
-
-        this.prevGyroQuat.copy(cameraWorldQuat);
-      } else {
-        // Gyroless orientation + subtle translation-free rotation recovery
-        const medDx = medianOf(matches.map((m) => m.dx));
-        const medDy = medianOf(matches.map((m) => m.dy));
-        const inliers = matches.filter((m) => Math.hypot(m.dx - medDx, m.dy - medDy) < 2.2);
-        inlierCount = inliers.length;
-
-        if (inlierCount >= 3) {
-          let sumDx = 0;
-          let sumDy = 0;
-          for (const m of inliers) {
-            sumDx += m.dx;
-            sumDy += m.dy;
-          }
-          const avgDx = sumDx / inlierCount;
-          const avgDy = sumDy / inlierCount;
-
-          if (Math.hypot(avgDx, avgDy) >= 0.14) {
-            const dYaw = Math.atan2(avgDx, focalPx);
-            // Fixed sign: tilting camera UP moves background points DOWN (+avgDy) -> +pitch UP
-            const dPitch = Math.atan2(avgDy, focalPx);
-            if (Math.abs(dYaw) < 0.45 && Math.abs(dPitch) < 0.45) {
-              this.yawRad += dYaw;
-              this.pitchRad = Math.max(-1.45, Math.min(1.45, this.pitchRad + dPitch));
-              this._euler.set(this.pitchRad, this.yawRad, 0, 'YXZ');
-              this.quat.setFromEuler(this._euler);
-            }
+      // Keyframe Anchor Drift-Lock: pull back toward exact physical spawn coords when back near anchor view
+      if (
+        !frameBlurredOrShaking &&
+        this.keyframeLuma &&
+        this.keyframeQuat &&
+        this.keyframeFeatures.length >= 4 &&
+        cameraWorldQuat.angleTo(this.keyframeQuat) < 0.28
+      ) {
+        const kfMatches = this._matchFeaturesAgainst(
+          this.keyframeLuma,
+          this.keyframeCoarse,
+          this.keyframeFeatures,
+          this.currLuma,
+          this.currCoarse
+        );
+        const kfSim = this._decomposeSimilarity(
+          kfMatches,
+          this.keyframeQuat,
+          cameraWorldQuat,
+          focalPx,
+          cx,
+          cy,
+          sceneDepthMeters
+        );
+        if (kfSim && kfSim.inliers >= 5 && kfSim.spread < 1.25) {
+          this._kfWorldPos.copy(kfSim.dCam).applyQuaternion(cameraWorldQuat);
+          if (this._kfWorldPos.length() < this.maxWorkspaceRadius) {
+            this._rawCamWorldPos.lerp(this._kfWorldPos, 0.22);
           }
         }
       }
-    } else if (hasGyro && cameraWorldQuat) {
-      if (!this.prevGyroQuat) this.prevGyroQuat = cameraWorldQuat.clone();
-      else this.prevGyroQuat.copy(cameraWorldQuat);
+
+      const radius = this._rawCamWorldPos.length();
+      if (radius > this.maxWorkspaceRadius) {
+        this._rawCamWorldPos.multiplyScalar(this.maxWorkspaceRadius / radius);
+      }
+
+      this.posFilter.filter(nowMs * 0.001, this._rawCamWorldPos, this.cameraWorldPos);
+      this.prevGyroQuat.copy(cameraWorldQuat);
+    } else if (matches.length >= 3) {
+      const medDx = medianOf(matches.map((m) => m.dx));
+      const medDy = medianOf(matches.map((m) => m.dy));
+      const inliers = matches.filter((m) => Math.hypot(m.dx - medDx, m.dy - medDy) < 2.2);
+      inlierCount = inliers.length;
+
+      if (inlierCount >= 3) {
+        let sumDx = 0;
+        let sumDy = 0;
+        for (const m of inliers) {
+          sumDx += m.dx;
+          sumDy += m.dy;
+        }
+        const avgDx = sumDx / inlierCount;
+        const avgDy = sumDy / inlierCount;
+
+        if (Math.hypot(avgDx, avgDy) >= 0.14) {
+          const dYaw = Math.atan2(avgDx, focalPx);
+          const dPitch = Math.atan2(avgDy, focalPx);
+          if (Math.abs(dYaw) < 0.45 && Math.abs(dPitch) < 0.45) {
+            this.yawRad += dYaw;
+            this.pitchRad = Math.max(-1.45, Math.min(1.45, this.pitchRad + dPitch));
+            this._euler.set(this.pitchRad, this.yawRad, 0, 'YXZ');
+            this.quat.setFromEuler(this._euler);
+          }
+        }
+      }
     }
 
     this.prevLuma.set(this.currLuma);
     this.prevCoarse.set(this.currCoarse);
 
-    return { quat: this.quat, cameraWorldPos: this.cameraWorldPos, inliers: inlierCount };
+    return {
+      quat: this.quat,
+      cameraWorldPos: this.cameraWorldPos,
+      inliers: inlierCount,
+      meanLuma: this.lastMeanLuma,
+    };
   }
 
   trackFrame(
     videoEl,
-    { cameraWorldQuat = null, hasGyro = false, sceneDepthMeters = 0.38, fovDeg = 62 } = {},
+    {
+      cameraWorldQuat = null,
+      hasGyro = false,
+      sceneDepthMeters = 0.38,
+      fovDeg = 62,
+      isShaking = false,
+    } = {},
     nowMs = performance.now()
   ) {
     if (!this.ctx || !videoEl || videoEl.readyState < 2 || videoEl.videoWidth === 0) {
-      return { quat: this.quat, cameraWorldPos: this.cameraWorldPos, inliers: 0 };
+      return {
+        quat: this.quat,
+        cameraWorldPos: this.cameraWorldPos,
+        inliers: 0,
+        meanLuma: this.lastMeanLuma,
+      };
     }
     if (nowMs - this.lastSampleMs < 24 && this.lastSampleMs > 0) {
-      return { quat: this.quat, cameraWorldPos: this.cameraWorldPos, inliers: 0 };
+      return {
+        quat: this.quat,
+        cameraWorldPos: this.cameraWorldPos,
+        inliers: 0,
+        meanLuma: this.lastMeanLuma,
+      };
     }
     this.lastSampleMs = nowMs;
 
@@ -521,6 +626,8 @@ export class VisualMotionTracker {
       cameraWorldQuat,
       hasGyro,
       sceneDepthMeters,
+      isShaking,
+      nowMs,
     });
   }
 

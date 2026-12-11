@@ -468,8 +468,8 @@ describe('High-Accuracy VIO 6DoF Tracking, Low-Latency IMU & Planar Surface Veri
     const f0 = renderSyntheticLumaScene(new THREE.Vector3(), q0);
     const f1 = renderSyntheticLumaScene(new THREE.Vector3(), q1);
 
-    vio.trackLumaFrame(f0, { w: 90, h: 160, fovDeg: 62, hasGyro: false });
-    const res = vio.trackLumaFrame(f1, { w: 90, h: 160, fovDeg: 62, hasGyro: false });
+    vio.trackLumaFrame(f0, { w: 90, h: 160, fovDeg: 62, hasGyro: false, nowMs: 1000 });
+    const res = vio.trackLumaFrame(f1, { w: 90, h: 160, fovDeg: 62, hasGyro: false, nowMs: 1033 });
 
     expect(res.inliers).toBeGreaterThanOrEqual(4);
     expect(vio.pitchRad).toBeGreaterThan(0.055); // strictly positive (+pitch UP fixed!)
@@ -493,15 +493,20 @@ describe('High-Accuracy VIO 6DoF Tracking, Low-Latency IMU & Planar Surface Veri
       cameraWorldQuat: qCam,
       hasGyro: true,
       sceneDepthMeters: 0.4,
+      nowMs: 1000,
     });
-    const res = vio.trackLumaFrame(f1, {
-      w: 90,
-      h: 160,
-      fovDeg: 62,
-      cameraWorldQuat: qCam,
-      hasGyro: true,
-      sceneDepthMeters: 0.4,
-    });
+    let res = null;
+    for (let k = 1; k <= 3; k++) {
+      res = vio.trackLumaFrame(f1, {
+        w: 90,
+        h: 160,
+        fovDeg: 62,
+        cameraWorldQuat: qCam,
+        hasGyro: true,
+        sceneDepthMeters: 0.4,
+        nowMs: 1000 + k * 33,
+      });
+    }
 
     expect(res.inliers).toBeGreaterThanOrEqual(4);
     expect(res.cameraWorldPos.x).toBeGreaterThan(0.022);
@@ -529,7 +534,67 @@ describe('High-Accuracy VIO 6DoF Tracking, Low-Latency IMU & Planar Surface Veri
     let res = det.analyzeLumaBuffer(mkFrame(0, 0), { cameraWorldQuat: qDown, hasGyro: true, downDot: 0.65 }, 65);
     res = det.analyzeLumaBuffer(mkFrame(3, -3), { cameraWorldQuat: qDown, hasGyro: true, downDot: 0.65 }, 65);
     expect(res.ready).toBe(false);
-    expect(res.planarDispersion).toBeGreaterThan(2.6);
+    expect(res.planarDispersion).toBeGreaterThan(2.2);
     expect(res.reason).toBe('uneven');
+  });
+
+  it('rejects sharp table-edge drop-off discontinuities across center square', () => {
+    const det = new SurfaceDetector();
+    const w = 64;
+    const edgeBuf = new Uint8Array(w * w);
+    for (let y = 0; y < w; y++) {
+      for (let x = 0; x < w; x++) {
+        // Left half: textured bright wooden tabletop (~180); Right half: dark flat floor abyss (~22)
+        edgeBuf[y * w + x] = x < 32 ? (175 + ((x + y) % 2) * 40) : 22;
+      }
+    }
+    const qDown = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.7, 0, 0, 'YXZ'));
+    const res = det.analyzeLumaBuffer(edgeBuf, { cameraWorldQuat: qDown, hasGyro: true, downDot: 0.7 }, 65);
+    expect(res.ready).toBe(false);
+    expect(res.reason).toBe('edge');
+  });
+
+  it('holds coordinate fixed during rapid oscillatory phone shake and corrects drift via keyframe', () => {
+    const gyro = new WorldOrientationTracker();
+    // Alternating +-6 deg wrist shake at 50Hz -> detects oscillation & drops overshoot lead
+    for (let i = 0; i < 10; i++) {
+      const yaw = (i % 2 === 0 ? 1 : -1) * 6.0;
+      gyro.feedOrientation(yaw, 55, 0, 0, i * 20);
+    }
+    expect(gyro.isShaking()).toBe(true);
+    const qOut = gyro.getCameraQuaternion(new THREE.Quaternion(), 195);
+    expect(qOut.angleTo(gyro.smoothedQuat)).toBeLessThan(1e-5); // lead disabled during shake!
+
+    // VIO freezes translation under shake & pulls back via spawn keyframe
+    const vio = new VisualMotionTracker();
+    const qCam = new THREE.Quaternion();
+    const sceneRef = renderSyntheticLumaScene(new THREE.Vector3(0, 0, 0), qCam);
+    const corrupted = renderSyntheticLumaScene(new THREE.Vector3(0.05, 0, 0), qCam);
+
+    vio.captureAnchorKeyframe(qCam);
+    vio.trackLumaFrame(sceneRef, { w: 90, h: 160, cameraWorldQuat: qCam, hasGyro: true, nowMs: 1000 });
+    // Even if image shifts strongly while phone shakes, shake gate holds coordinate pinned at (0,0,0)!
+    const duringShake = vio.trackLumaFrame(corrupted, {
+      w: 90,
+      h: 160,
+      cameraWorldQuat: qCam,
+      hasGyro: true,
+      isShaking: true,
+      nowMs: 1030,
+    });
+    expect(duringShake.cameraWorldPos.length()).toBeLessThan(0.002);
+
+    // Inject small drift (3 cm) and return calm view matching spawn keyframe -> keyframe pulls it back!
+    vio._rawCamWorldPos.set(0.03, 0, 0);
+    const locked = vio.trackLumaFrame(sceneRef, {
+      w: 90,
+      h: 160,
+      cameraWorldQuat: qCam,
+      hasGyro: true,
+      isShaking: false,
+      nowMs: 1063,
+    });
+    expect(vio._rawCamWorldPos.x).toBeLessThan(0.025);
+    expect(locked.cameraWorldPos.length()).toBeLessThan(0.03);
   });
 });
