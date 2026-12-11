@@ -17,7 +17,7 @@
   <body>
     <div id="app" class="app-root">
       <!-- Full-bleed mobile camera & transparent WebGL canvas -->
-      <video id="camera-video" class="camera-video" playsinline muted autoplay></video>
+      <video id="camera-video" class="camera-video" playsinline webkit-playsinline muted autoplay></video>
       <canvas id="ar-canvas" class="ar-canvas"></canvas>
 
       <!-- MindAR fallback container (used only when tracking.mode === 'mindar') -->
@@ -85,7 +85,7 @@
 
         <!-- Bottom Action Bar -->
         <footer class="bottom-bar">
-          <div id="zoom-chip" class="zoom-chip hidden">1.00×</div>
+          <button id="zoom-chip" class="zoom-chip hidden" type="button" title="Tap to reset 3D size">Size 1.00× ↺</button>
           <button id="btn-replay" class="action-btn hidden">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <polyline points="1 4 1 10 7 10" />

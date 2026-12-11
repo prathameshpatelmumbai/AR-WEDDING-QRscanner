@@ -22,11 +22,13 @@ body {
   height: 100dvh;
   overflow: hidden;
   overscroll-behavior: none;
+  touch-action: none;
   background: #140308;
   color: var(--ivory);
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .hidden {
@@ -48,6 +50,7 @@ body {
   inset: 0;
   width: 100%;
   height: 100%;
+  touch-action: none;
 }
 
 .camera-video {
@@ -348,13 +351,20 @@ body {
 }
 
 .zoom-chip {
-  padding: 6px 12px;
+  padding: 8px 14px;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
   border-radius: 999px;
-  background: rgba(20, 4, 10, 0.78);
-  border: 1px solid rgba(56, 189, 248, 0.55);
+  background: rgba(20, 4, 10, 0.84);
+  border: 1px solid rgba(56, 189, 248, 0.65);
   color: #bae6fd;
-  font-size: 0.82rem;
+  font-size: 0.85rem;
   font-weight: 600;
+  cursor: pointer;
+  pointer-events: auto;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 .landscape-warning {

@@ -20,62 +20,107 @@ export class CameraManager {
 
     this.stop();
 
-    const constraints = {
-      audio: false,
-      video: {
-        facingMode: { ideal: 'environment' },
-        width: { ideal: 1280, max: 1280 },
-        height: { ideal: 720, max: 720 },
-        frameRate: { ideal: 30, max: 30 },
+    const constraintTiers = [
+      {
+        audio: false,
+        video: {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+          frameRate: { ideal: 30 },
+        },
       },
-    };
+      {
+        audio: false,
+        video: { facingMode: { ideal: 'environment' } },
+      },
+      {
+        audio: false,
+        video: true,
+      },
+    ];
 
-    try {
-      this.stream = await navigator.mediaDevices.getUserMedia(constraints);
-    } catch (err) {
-      // Fallback if strict constraints failed on older devices
-      if (err?.name === 'OverconstrainedError') {
-        this.stream = await navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: { facingMode: 'environment' },
-        });
-      } else {
-        throw mapGetUserMediaError(err);
+    let lastErr = null;
+    for (const constraints of constraintTiers) {
+      try {
+        this.stream = await navigator.mediaDevices.getUserMedia(constraints);
+        break;
+      } catch (err) {
+        lastErr = err;
+        // Do not retry on explicit permission denial or missing hardware
+        if (
+          err?.name === 'NotAllowedError' ||
+          err?.name === 'PermissionDeniedError' ||
+          err?.name === 'SecurityError' ||
+          err?.name === 'NotFoundError' ||
+          err?.name === 'DevicesNotFoundError'
+        ) {
+          throw mapGetUserMediaError(err);
+        }
       }
     }
 
+    if (!this.stream) {
+      throw mapGetUserMediaError(lastErr);
+    }
+
     this.videoEl.setAttribute('playsinline', '');
+    this.videoEl.setAttribute('webkit-playsinline', '');
     this.videoEl.setAttribute('muted', '');
+    this.videoEl.setAttribute('autoplay', '');
     this.videoEl.muted = true;
     this.videoEl.playsInline = true;
+    this.videoEl.autoplay = true;
     this.videoEl.srcObject = this.stream;
 
+    // Trigger play immediately for iOS Safari, then wait for valid video dimensions
+    const playPromise = this.videoEl.play().catch((e) => e);
+
     await new Promise((resolve, reject) => {
-      const onMeta = () => {
-        cleanup();
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        this.videoEl.removeEventListener('loadedmetadata', checkReady);
+        this.videoEl.removeEventListener('canplay', checkReady);
+        this.videoEl.removeEventListener('playing', checkReady);
+        this.videoEl.removeEventListener('error', onErr);
         resolve();
+      };
+      const checkReady = () => {
+        if (this.videoEl.videoWidth > 0 && this.videoEl.videoHeight > 0) {
+          finish();
+        }
       };
       const onErr = (e) => {
-        cleanup();
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
         reject(createCameraError('VIDEO_ERROR', 'Unable to start camera preview.', e));
       };
-      const cleanup = () => {
-        this.videoEl.removeEventListener('loadedmetadata', onMeta);
-        this.videoEl.removeEventListener('error', onErr);
-      };
+      const timer = setTimeout(() => {
+        if (this.videoEl.videoWidth > 0) finish();
+        else finish(); // Allow main loop to pick up dimensions once decoded
+      }, 2200);
 
       if (this.videoEl.readyState >= 1 && this.videoEl.videoWidth > 0) {
-        resolve();
+        finish();
         return;
       }
-      this.videoEl.addEventListener('loadedmetadata', onMeta, { once: true });
+      this.videoEl.addEventListener('loadedmetadata', checkReady);
+      this.videoEl.addEventListener('canplay', checkReady);
+      this.videoEl.addEventListener('playing', checkReady);
       this.videoEl.addEventListener('error', onErr, { once: true });
     });
 
-    try {
-      await this.videoEl.play();
-    } catch (playErr) {
-      throw createCameraError('PLAYBACK_BLOCKED', 'Tap Start Camera to allow video playback.', playErr);
+    const playResult = await playPromise;
+    if (playResult instanceof Error && this.videoEl.paused) {
+      try {
+        await this.videoEl.play();
+      } catch (playErr) {
+        throw createCameraError('PLAYBACK_BLOCKED', 'Tap Start Camera to allow video playback.', playErr);
+      }
     }
 
     this.track = this.stream.getVideoTracks()[0] || null;
@@ -92,8 +137,8 @@ export class CameraManager {
     }
 
     return {
-      width: this.videoEl.videoWidth,
-      height: this.videoEl.videoHeight,
+      width: this.videoEl.videoWidth || 720,
+      height: this.videoEl.videoHeight || 1280,
       torchSupported: this.torchSupported,
     };
   }

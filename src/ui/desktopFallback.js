@@ -11,11 +11,12 @@ export function isMobileDevice() {
   }
 
   const ua = navigator.userAgent || '';
-  const mobileUA = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua);
+  const mobileUA = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|CriOS|FxiOS/i.test(ua);
   const coarsePointer = window.matchMedia?.('(pointer: coarse)')?.matches ?? false;
-  const narrowTouch = (navigator.maxTouchPoints || 0) > 0 && window.innerWidth <= 1024;
+  const anyCoarse = window.matchMedia?.('(any-pointer: coarse)')?.matches ?? false;
+  const smallScreenTouch = (navigator.maxTouchPoints || 0) > 1 && Math.min(screen.width || 9999, screen.height || 9999) <= 1024;
 
-  return mobileUA || coarsePointer || narrowTouch;
+  return mobileUA || coarsePointer || (anyCoarse && smallScreenTouch) || smallScreenTouch;
 }
 
 /**

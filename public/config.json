@@ -26,11 +26,12 @@
   },
   "tracking": {
     "mode": "qr",
+    "useOpenCV": false,
     "cameraFovDeg": 62,
-    "detectionFps": 26,
+    "detectionFps": 24,
     "detectionMaxDimension": 460,
     "roiSizePx": 260,
-    "lostTimeoutMs": 1100,
+    "lostTimeoutMs": 2200,
     "useGyroDropoutSmoothing": true,
     "oneEuro": {
       "minCutoff": 0.85,
@@ -69,8 +70,8 @@
   "ui": {
     "enableAudio": true,
     "enablePinchZoom": true,
-    "pinchMinScale": 0.8,
-    "pinchMaxScale": 1.2,
+    "pinchMinScale": 0.45,
+    "pinchMaxScale": 2.4,
     "allowDemoFallbackButton": true
   }
 }

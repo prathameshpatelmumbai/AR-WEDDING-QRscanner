@@ -98,7 +98,11 @@ class WeddingWebARApp {
     this.hasVideoFrameCallback = false;
     this.videoFrameSeq = 0;
     this.lastScannedVideoSeq = -1;
+    this.lastVfcMs = 0;
     this.vfcHandle = 0;
+    this.searchSkipToggle = 0;
+    this.useInlineQrFallback = false;
+    this.hasShownPinchHint = false;
 
     this.lastDetectSendMs = 0;
     this.lastValidQrMs = 0;
@@ -142,17 +146,23 @@ class WeddingWebARApp {
 
     if (this.config.ui?.enablePinchZoom !== false) {
       this.pinchCtrl = new PinchZoomController(document.getElementById('app'), {
-        minScale: this.config.ui?.pinchMinScale ?? 0.8,
-        maxScale: this.config.ui?.pinchMaxScale ?? 1.2,
+        minScale: this.config.ui?.pinchMinScale ?? 0.45,
+        maxScale: this.config.ui?.pinchMaxScale ?? 2.4,
+        shouldIgnoreEvent: () => !this.permScreenEl.classList.contains('hidden'),
         onScaleChange: (scale) => {
           this.arScene.setPinchScale(scale);
-          this.zoomChipEl.textContent = `${scale.toFixed(2)}×`;
+          this.zoomChipEl.textContent = `Size ${scale.toFixed(2)}× ↺`;
           this.zoomChipEl.classList.remove('hidden');
           clearTimeout(this.zoomTimer);
           this.zoomTimer = setTimeout(() => {
-            this.zoomChipEl.classList.add('hidden');
-          }, 1200);
+            if (Math.abs(scale - 1.0) < 0.03) {
+              this.zoomChipEl.classList.add('hidden');
+            }
+          }, 2400);
         },
+      });
+      this.zoomChipEl.addEventListener('click', () => {
+        this.pinchCtrl?.reset();
       });
     }
 
@@ -192,7 +202,8 @@ class WeddingWebARApp {
       })
       .catch((err) => {
         console.error('Model preload error:', err);
-        this.showToast('Some 3D models failed to load. Check connection.', 4000);
+        this.assetsReady = true; // Never block the invitation card if 3D models time out
+        this.preloadWrapEl.classList.add('hidden');
       });
   }
 
@@ -200,8 +211,13 @@ class WeddingWebARApp {
     this.btnStartEl.disabled = true;
     this.btnStartEl.textContent = 'Starting Camera…';
     this.permErrEl.classList.add('hidden');
+
+    // Synchronously trigger gesture-gated APIs BEFORE any await (critical for iOS Safari)
     if (!this.isDemoMode) {
       this.audio.unlock();
+      if (this.config.tracking?.useGyroDropoutSmoothing) {
+        this.gyro.requestAndStart().catch(() => {});
+      }
     }
 
     // Attempt portrait orientation lock on supporting mobile browsers (Android Chrome PWA)
@@ -209,11 +225,6 @@ class WeddingWebARApp {
       await screen.orientation?.lock?.('portrait');
     } catch {
       // iOS Safari does not support screen.orientation.lock outside fullscreen
-    }
-
-    // Optional gyro dropout smoothing
-    if (this.config.tracking?.useGyroDropoutSmoothing && !this.isDemoMode) {
-      this.gyro.requestAndStart().catch(() => {});
     }
 
     // Check MindAR fallback flag
@@ -252,8 +263,10 @@ class WeddingWebARApp {
       this._initQRWorker();
       this._initBarcodeDetector();
       this._startVideoFrameWatcher();
-      // Lazy-load OpenCV.js in background (pure-JS Homography+LM handles initial frames seamlessly)
-      loadOpenCVAsync().catch(() => {});
+      // Only load ~20MB OpenCV.js if explicitly opted-in via config.tracking.useOpenCV
+      if (this.config.tracking?.useOpenCV === true) {
+        loadOpenCVAsync().catch(() => {});
+      }
 
       this.lastFrameMs = performance.now();
       this.rafId = requestAnimationFrame((t) => this._loop(t));
@@ -340,8 +353,10 @@ class WeddingWebARApp {
       return;
     }
     this.hasVideoFrameCallback = true;
+    this.lastVfcMs = performance.now();
     const onFrame = () => {
       this.videoFrameSeq += 1;
+      this.lastVfcMs = performance.now();
       if (this.videoEl && this.videoEl.srcObject) {
         this.vfcHandle = this.videoEl.requestVideoFrameCallback(onFrame);
       }
@@ -391,107 +406,130 @@ class WeddingWebARApp {
   }
 
   _initQRWorker() {
-    if (this.qrWorker) this.qrWorker.terminate();
-    this.qrWorker = new Worker(new URL('./workers/qrWorker.js', import.meta.url), {
-      type: 'module',
+    if (this.qrWorker) {
+      this.qrWorker.terminate();
+      this.qrWorker = null;
+    }
+    this.useInlineQrFallback = false;
+
+    try {
+      this.qrWorker = new Worker(new URL('./workers/qrWorker.js', import.meta.url));
+      this.qrWorker.onmessage = (event) => {
+        this.workerBusy = false;
+        this._handleQRResult(event.data);
+      };
+      this.qrWorker.onerror = () => {
+        // Fallback smoothly to in-thread jsQR if a mobile webview blocks Worker scripts
+        this.workerBusy = false;
+        this.useInlineQrFallback = true;
+        this.qrWorker?.terminate();
+        this.qrWorker = null;
+      };
+    } catch {
+      this.useInlineQrFallback = true;
+      this.qrWorker = null;
+    }
+  }
+
+  _handleQRResult(res) {
+    const now = performance.now();
+
+    const totalProcMs = (res.detectMs || 0) + this.pendingReadbackMs;
+    if (totalProcMs > 0 && totalProcMs < 150) {
+      this.emaDetectMs = this.emaDetectMs * 0.8 + totalProcMs * 0.2;
+    }
+
+    // Low-light check
+    if (typeof res.avgLuma === 'number') {
+      if (res.avgLuma < 44) {
+        this.lowLightCounter += 1;
+        if (this.lowLightCounter === 20 && !this.camera.torchOn) {
+          const msg = this.camera.torchSupported
+            ? 'Low light detected — tap the flashlight icon above'
+            : 'Low light detected — move to a brighter spot';
+          this.showToast(msg, 3800);
+        }
+      } else {
+        this.lowLightCounter = 0;
+      }
+    }
+
+    if (!res.found) {
+      this.missedFrames += 1;
+      this.roiMissedCount += 1;
+      if (this.trackedRoi && this.roiMissedCount >= 2) {
+        this.trackedRoi = null; // widen back to full-frame search
+      }
+      return;
+    }
+
+    if (!res.urlMatched) {
+      this.missedFrames += 1;
+      this.roiMissedCount += 1;
+      this.showToast('Wrong QR code — point at the Wedding Invitation QR', 2600);
+      return;
+    }
+
+    // Map detected corners from ROI/downscaled crop back to native video coordinates
+    const crop = this.pendingCrop || {
+      sx: 0,
+      sy: 0,
+      sw: this.videoSize.width,
+      sh: this.videoSize.height,
+      dw: this.detectCanvas.width,
+      dh: this.detectCanvas.height,
+    };
+    const scaleX = crop.sw / crop.dw;
+    const scaleY = crop.sh / crop.dh;
+    const mapPt = (pt) => ({
+      x: crop.sx + pt.x * scaleX,
+      y: crop.sy + pt.y * scaleY,
     });
 
-    this.qrWorker.onmessage = (event) => {
-      this.workerBusy = false;
-      const res = event.data;
-      const now = performance.now();
-
-      const totalProcMs = (res.detectMs || 0) + this.pendingReadbackMs;
-      if (totalProcMs > 0 && totalProcMs < 150) {
-        this.emaDetectMs = this.emaDetectMs * 0.8 + totalProcMs * 0.2;
-      }
-
-      // Low-light check
-      if (typeof res.avgLuma === 'number') {
-        if (res.avgLuma < 44) {
-          this.lowLightCounter += 1;
-          if (this.lowLightCounter === 20 && !this.camera.torchOn) {
-            const msg = this.camera.torchSupported
-              ? 'Low light detected — tap the flashlight icon above'
-              : 'Low light detected — move to a brighter spot';
-            this.showToast(msg, 3800);
-          }
-        } else {
-          this.lowLightCounter = 0;
-        }
-      }
-
-      if (!res.found) {
-        this.missedFrames += 1;
-        this.roiMissedCount += 1;
-        if (this.trackedRoi && this.roiMissedCount >= 2) {
-          this.trackedRoi = null; // widen back to full-frame search
-        }
-        return;
-      }
-
-      if (!res.urlMatched) {
-        this.missedFrames += 1;
-        this.roiMissedCount += 1;
-        this.showToast('Wrong QR code — point at the Wedding Invitation QR', 2600);
-        return;
-      }
-
-      // Map detected corners from ROI/downscaled crop back to native video coordinates
-      const crop = this.pendingCrop || {
-        sx: 0,
-        sy: 0,
-        sw: this.videoSize.width,
-        sh: this.videoSize.height,
-        dw: this.detectCanvas.width,
-        dh: this.detectCanvas.height,
-      };
-      const scaleX = crop.sw / crop.dw;
-      const scaleY = crop.sh / crop.dh;
-      const mapPt = (pt) => ({
-        x: crop.sx + pt.x * scaleX,
-        y: crop.sy + pt.y * scaleY,
-      });
-
-      const corners = {
-        topLeft: mapPt(res.corners.topLeft),
-        topRight: mapPt(res.corners.topRight),
-        bottomRight: mapPt(res.corners.bottomRight),
-        bottomLeft: mapPt(res.corners.bottomLeft),
-      };
-
-      const qrWidthMeters = this.config.qr?.physicalWidthMeters ?? 0.05;
-      const prevPose = this.smoother.hasPose
-        ? { position: this.smoother.position, quaternion: this.smoother.quaternion }
-        : null;
-      const pose = estimateQRPose(corners, qrWidthMeters, this.intrinsics, prevPose);
-      if (!pose || pose.rmse > 14.0) {
-        this.missedFrames += 1;
-        this.roiMissedCount += 1;
-        return;
-      }
-
-      this.missedFrames = 0;
-      this.roiMissedCount = 0;
-      this.lastValidQrMs = now;
-      this._updateTrackedRoiFromCorners(corners);
-      this.gyro.syncBaseline();
-
-      this.smoother.update(now, pose.position, pose.quaternion);
-
-      // Reveal only after preloaded models are ready (preloaded during scanning)
-      if (this.assetsReady) {
-        this.stateMachine.onTargetFound();
-      }
+    const corners = {
+      topLeft: mapPt(res.corners.topLeft),
+      topRight: mapPt(res.corners.topRight),
+      bottomRight: mapPt(res.corners.bottomRight),
+      bottomLeft: mapPt(res.corners.bottomLeft),
     };
+
+    const qrWidthMeters = this.config.qr?.physicalWidthMeters ?? 0.05;
+    const prevPose = this.smoother.hasPose
+      ? { position: this.smoother.position, quaternion: this.smoother.quaternion }
+      : null;
+    const pose = estimateQRPose(corners, qrWidthMeters, this.intrinsics, prevPose);
+    if (!pose || pose.rmse > 14.0) {
+      this.missedFrames += 1;
+      this.roiMissedCount += 1;
+      return;
+    }
+
+    this.missedFrames = 0;
+    this.roiMissedCount = 0;
+    this.lastValidQrMs = now;
+    this._updateTrackedRoiFromCorners(corners);
+    this.gyro.syncBaseline();
+
+    this.smoother.update(now, pose.position, pose.quaternion);
+
+    // Reveal immediately (models attach when ready)
+    this.stateMachine.onTargetFound();
   }
 
   _dispatchQRFrame(now) {
-    if (this.workerBusy || !this.qrWorker) return;
+    if (this.workerBusy || (!this.qrWorker && !this.useInlineQrFallback)) return;
     if (this.videoEl.readyState < 2 || this.videoEl.videoWidth === 0) return;
-    if (this.hasVideoFrameCallback && this.videoFrameSeq === this.lastScannedVideoSeq) return;
 
-    const baseFps = this.config.tracking?.detectionFps ?? 26;
+    // Only skip duplicate frame if videoFrameCallback is actively firing within last 250ms
+    if (
+      this.hasVideoFrameCallback &&
+      now - this.lastVfcMs < 250 &&
+      this.videoFrameSeq === this.lastScannedVideoSeq
+    ) {
+      return;
+    }
+
+    const baseFps = this.config.tracking?.detectionFps ?? 24;
     const adaptiveIntervalMs = Math.max(1000 / Math.max(6, baseFps), this.emaDetectMs * 1.6);
     if (now - this.lastDetectSendMs < adaptiveIntervalMs) return;
 
@@ -500,7 +538,7 @@ class WeddingWebARApp {
       this.lastScannedVideoSeq = this.videoFrameSeq;
     }
 
-    // Fast hardware-accelerated BarcodeDetector search before doing full-frame getImageData
+    // Opportunistic native BarcodeDetector search (never blocks worker fallback!)
     if (!this.trackedRoi && this.barcodeDetector && !this.barcodeBusy) {
       this.barcodeBusy = true;
       this.barcodeDetector
@@ -524,8 +562,8 @@ class WeddingWebARApp {
         .catch(() => {
           this.barcodeBusy = false;
         });
-      // Still run periodic worker pass as fallback in case BarcodeDetector misses tilted QRs
-      if (this.missedFrames % 3 !== 0) return;
+      this.searchSkipToggle = (this.searchSkipToggle + 1) % 2;
+      if (this.searchSkipToggle === 1) return;
     }
 
     this.workerBusy = true;
@@ -559,7 +597,36 @@ class WeddingWebARApp {
     this.pendingReadbackMs = performance.now() - tRead0;
     this.pendingCrop = { sx, sy, sw, sh, dw, dh };
 
-    const attemptInvert = !this.trackedRoi && this.missedFrames > 0 && this.missedFrames % 6 === 0;
+    const attemptInvert = !this.trackedRoi && this.missedFrames > 0 && this.missedFrames % 4 === 0;
+    if (this.useInlineQrFallback) {
+      import('jsqr').then(({ default: jsQR }) => {
+        const t0 = performance.now();
+        const code = jsQR(imgData.data, dw, dh, {
+          inversionAttempts: attemptInvert ? 'attemptBoth' : 'dontInvert',
+        });
+        this.workerBusy = false;
+        if (!code || !code.location) {
+          this._handleQRResult({ found: false, urlMatched: false, detectMs: performance.now() - t0 });
+          return;
+        }
+        this._handleQRResult({
+          found: true,
+          urlMatched: this._matchesExpectedUrl(code.data),
+          payload: code.data,
+          detectMs: performance.now() - t0,
+          corners: {
+            topLeft: code.location.topLeftCorner,
+            topRight: code.location.topRightCorner,
+            bottomRight: code.location.bottomRightCorner,
+            bottomLeft: code.location.bottomLeftCorner,
+          },
+        });
+      }).catch(() => {
+        this.workerBusy = false;
+      });
+      return;
+    }
+
     this.qrWorker.postMessage(
       {
         buffer: imgData.data.buffer,
@@ -576,12 +643,32 @@ class WeddingWebARApp {
   _loop(now) {
     this.rafId = requestAnimationFrame((t) => this._loop(t));
 
+    // Re-sync camera projection if iOS/Android dynamically updates stream dimensions
+    if (
+      this.videoEl.videoWidth > 0 &&
+      (this.videoEl.videoWidth !== this.videoSize.width ||
+        this.videoEl.videoHeight !== this.videoSize.height)
+    ) {
+      this.videoSize = { width: this.videoEl.videoWidth, height: this.videoEl.videoHeight };
+      this.trackedRoi = null;
+      this._syncViewportProjection();
+    }
+
     const dtSec = Math.min((now - this.lastFrameMs) * 0.001, 0.1);
     this.lastFrameMs = now;
 
     this._dispatchQRFrame(now);
 
-    const lostTimeoutMs = this.config.tracking?.lostTimeoutMs ?? 1100;
+    const baseLostMs = this.config.tracking?.lostTimeoutMs ?? 2200;
+    // Allow generous grace during the 4s opening/celebration sequence so autofocus/tilt never cuts it off mid-way
+    const activeState = this.stateMachine.activeSequenceState;
+    const inReveal =
+      activeState === AR_STATES.QR_FOUND ||
+      activeState === AR_STATES.CARD_GROW ||
+      activeState === AR_STATES.CARD_OPEN ||
+      activeState === AR_STATES.COUPLE_RISE ||
+      activeState === AR_STATES.CELEBRATION;
+    const lostTimeoutMs = inReveal ? Math.max(baseLostMs, 3800) : baseLostMs;
     const sinceDetect = this.lastValidQrMs > 0 ? now - this.lastValidQrMs : Infinity;
 
     if (this.stateMachine.hasStartedExperience) {
@@ -646,6 +733,11 @@ class WeddingWebARApp {
     if (nextState === AR_STATES.CELEBRATION && prevState === AR_STATES.COUPLE_RISE) {
       this.arScene.celebration.triggerBurst();
       this.audio.playPopperBurst();
+    }
+
+    if (nextState === AR_STATES.ROTATE_LOOP && !this.hasShownPinchHint && !this.isDemoMode) {
+      this.hasShownPinchHint = true;
+      this.showToast('Pinch with 2 fingers anytime to resize 3D scene', 3400);
     }
   }
 

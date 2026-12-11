@@ -15,7 +15,7 @@ export default defineConfig({
     },
   },
   worker: {
-    format: 'es',
+    format: 'iife',
   },
   server: {
     host: true,

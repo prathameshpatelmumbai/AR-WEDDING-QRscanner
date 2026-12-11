@@ -169,8 +169,8 @@ export class WeddingARScene {
   }
 
   setPinchScale(scale) {
-    const minS = this.config.ui?.pinchMinScale ?? 0.8;
-    const maxS = this.config.ui?.pinchMaxScale ?? 1.2;
+    const minS = this.config.ui?.pinchMinScale ?? 0.45;
+    const maxS = this.config.ui?.pinchMaxScale ?? 2.4;
     this.pinchScale = Math.min(maxS, Math.max(minS, scale));
     this.pinchGroup.scale.setScalar(this.pinchScale);
   }
@@ -207,7 +207,10 @@ export class WeddingARScene {
     this._adaptPerformance(dtSec);
 
     if (!snapshot.isVisible) {
-      this.qrAnchorGroup.visible = false;
+      if (this.qrAnchorGroup.visible) {
+        this.qrAnchorGroup.visible = false;
+        this.renderer.render(this.scene, this.camera);
+      }
       return;
     }
 

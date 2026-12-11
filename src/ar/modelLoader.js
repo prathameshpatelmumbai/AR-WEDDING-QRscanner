@@ -13,6 +13,7 @@ export class AssetPreloader {
 
     this.dracoLoader = new DRACOLoader();
     this.dracoLoader.setDecoderPath(config.models?.dracoDecoderPath || './draco/');
+    this.dracoLoader.setWorkerLimit(1); // Avoid spawning multiple WASM worker heaps on iOS/budget phones
     this.dracoLoader.preload();
     this.gltfLoader.setDRACOLoader(this.dracoLoader);
 
@@ -46,19 +47,30 @@ export class AssetPreloader {
       onProgress?.(Math.min(1, avg));
     };
 
-    this.loadingPromise = Promise.all(
-      entries.map(([key, url]) =>
-        this._loadNormalizedGLB(url, (p) => {
-          progressMap[key] = p;
-          report();
-        }).then((asset) => {
+    const loadWithRetry = async ([key, url]) => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const asset = await this._loadNormalizedGLB(url, (p) => {
+            progressMap[key] = p;
+            report();
+          });
           this.assets[key] = asset;
           progressMap[key] = 1;
           report();
           return asset;
-        })
-      )
-    ).then(() => this.assets);
+        } catch (err) {
+          if (attempt === 1) {
+            console.warn(`Asset ${key} failed after retry:`, err);
+            progressMap[key] = 1;
+            report();
+            return null;
+          }
+        }
+      }
+      return null;
+    };
+
+    this.loadingPromise = Promise.allSettled(entries.map(loadWithRetry)).then(() => this.assets);
 
     return this.loadingPromise;
   }
