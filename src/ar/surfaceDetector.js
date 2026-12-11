@@ -60,13 +60,15 @@ export function computeHorizontalSurfacePose(
 }
 
 /**
- * Lightweight automatic flat-surface detector (tables, beds, glass, books, cards).
- * Combines live camera patch luminance/steadiness/planarity with IMU gravity tilt
- * without rejecting low-texture surfaces such as glass or solid monochrome tables.
+ * Multi-signal geometric flat-surface detector (tables, beds, glass, books, cards).
+ * Inspects a 64x64 center ROI aligned with the 2D square borderline across 4 quadrants:
+ *  1. Lighting & obstruction guard (prevents dark/covered/blown-out lock without rejecting glass)
+ *  2. Camera steadiness & gyro angular rate gate
+ *  3. Quadrant flow planar coherence (rejects multi-depth foreground/background split edges)
  */
 export class SurfaceDetector {
   constructor() {
-    this.patchSize = 48;
+    this.patchSize = 64;
     this.canvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
     if (this.canvas) {
       this.canvas.width = this.patchSize;
@@ -83,6 +85,8 @@ export class SurfaceDetector {
     this.lastSampleMs = 0;
     this.prevGyroQuat = new THREE.Quaternion();
     this.hasPrevGyro = false;
+    this.emaDispersion = 0;
+    this.hasDispersion = false;
     this.lastResult = {
       ready: false,
       confidence: 0,
@@ -90,6 +94,7 @@ export class SurfaceDetector {
       downDot: 0.7,
       meanLuma: 120,
       motionDelta: 0,
+      planarDispersion: 0,
     };
   }
 
@@ -99,6 +104,8 @@ export class SurfaceDetector {
     this.isLocked = false;
     this.lastSampleMs = 0;
     this.hasPrevGyro = false;
+    this.emaDispersion = 0;
+    this.hasDispersion = false;
     this.lastResult = {
       ready: false,
       confidence: 0,
@@ -106,56 +113,132 @@ export class SurfaceDetector {
       downDot: 0.7,
       meanLuma: 120,
       motionDelta: 0,
+      planarDispersion: 0,
     };
   }
 
-  analyze(videoEl, { cameraWorldQuat, hasGyro = false, downDot = 0.7 } = {}, nowMs = performance.now()) {
-    const dtMs = this.lastSampleMs > 0 ? Math.min(200, nowMs - this.lastSampleMs) : 65;
-    if (nowMs - this.lastSampleMs < 62 && this.lastSampleMs > 0) {
-      return this.lastResult;
-    }
-    this.lastSampleMs = nowMs;
+  /**
+   * Compute quadrant optical shifts & check whether textured quadrants move coherently
+   * like a single flat plane rather than split foreground/background parallax depths.
+   */
+  _measurePlanarCoherence(prev, curr, w) {
+    const quadCenters = [
+      [18, 18],
+      [46, 18],
+      [18, 46],
+      [46, 46],
+    ];
+    const shifts = [];
+    const blockR = 6;
+    const search = 4;
 
-    let meanLuma = 128;
-    let stdLuma = 18;
-    let motionDelta = 2;
+    for (const [cx, cy] of quadCenters) {
+      // Quick gradient energy check inside quadrant
+      let gradEnergy = 0;
+      for (let y = cy - blockR; y <= cy + blockR; y += 2) {
+        const row = y * w;
+        for (let x = cx - blockR; x <= cx + blockR; x += 2) {
+          gradEnergy += Math.abs(prev[row + x + 1] - prev[row + x - 1]) +
+            Math.abs(prev[(y + 1) * w + x] - prev[(y - 1) * w + x]);
+        }
+      }
+      const avgGrad = gradEnergy / 49;
+      // Low-texture quadrants (smooth glass / solid white desk) are planar-consistent by nature
+      if (avgGrad < 5.0) continue;
 
-    if (this.ctx && videoEl && videoEl.readyState >= 2 && videoEl.videoWidth > 0) {
-      const vw = videoEl.videoWidth;
-      const vh = videoEl.videoHeight;
-      const roiSpan = Math.round(Math.min(vw, vh) * 0.42);
-      const sx = Math.max(0, Math.floor((vw - roiSpan) * 0.5));
-      const sy = Math.max(0, Math.floor((vh - roiSpan) * 0.5));
+      let bestDx = 0;
+      let bestDy = 0;
+      let bestSad = Infinity;
+      let zeroSad = 0;
 
-      this.ctx.drawImage(videoEl, sx, sy, roiSpan, roiSpan, 0, 0, this.patchSize, this.patchSize);
-      const rgba = this.ctx.getImageData(0, 0, this.patchSize, this.patchSize).data;
-
-      let sum = 0;
-      let sumSq = 0;
-      let diffSum = 0;
-      const n = this.currLuma.length;
-
-      for (let i = 0, p = 0; i < n; i++, p += 4) {
-        const y = (rgba[p] * 77 + rgba[p + 1] * 150 + rgba[p + 2] * 29) >> 8;
-        this.currLuma[i] = y;
-        sum += y;
-        sumSq += y * y;
-        if (this.prevLuma) {
-          diffSum += Math.abs(y - this.prevLuma[i]);
+      for (let dy = -search; dy <= search; dy++) {
+        for (let dx = -search; dx <= search; dx++) {
+          let sad = 0;
+          for (let by = -blockR; by <= blockR; by += 2) {
+            const row1 = (cy + by) * w;
+            const row2 = (cy + by + dy) * w;
+            for (let bx = -blockR; bx <= blockR; bx += 2) {
+              sad += Math.abs(prev[row1 + cx + bx] - curr[row2 + cx + bx + dx]);
+            }
+          }
+          if (dx === 0 && dy === 0) zeroSad = sad;
+          if (sad < bestSad) {
+            bestSad = sad;
+            bestDx = dx;
+            bestDy = dy;
+          }
         }
       }
 
-      meanLuma = sum / n;
-      stdLuma = Math.sqrt(Math.max(0, sumSq / n - meanLuma * meanLuma));
-      motionDelta = this.prevLuma ? diffSum / n : 4;
-
-      if (!this.prevLuma) {
-        this.prevLuma = new Uint8Array(n);
+      if (bestSad < zeroSad * 0.96 || zeroSad - bestSad > 20) {
+        shifts.push([bestDx, bestDy]);
       }
-      this.prevLuma.set(this.currLuma);
     }
 
-    // Gyro angular velocity check (prevents false lock while whipping phone around)
+    if (shifts.length < 2) {
+      return 0; // uniform / glass / single coherent plane
+    }
+
+    let meanDx = 0;
+    let meanDy = 0;
+    for (const [dx, dy] of shifts) {
+      meanDx += dx;
+      meanDy += dy;
+    }
+    meanDx /= shifts.length;
+    meanDy /= shifts.length;
+
+    let maxDev = 0;
+    for (const [dx, dy] of shifts) {
+      const d = Math.hypot(dx - meanDx, dy - meanDy);
+      if (d > maxDev) maxDev = d;
+    }
+    return maxDev;
+  }
+
+  analyzeLumaBuffer(lumaArr, { cameraWorldQuat, hasGyro = false, downDot = 0.7 } = {}, dtMs = 65) {
+    const n = this.currLuma.length;
+    this.currLuma.set(lumaArr);
+
+    let sum = 0;
+    let sumSq = 0;
+    let diffSum = 0;
+
+    for (let i = 0; i < n; i++) {
+      const y = this.currLuma[i];
+      sum += y;
+      sumSq += y * y;
+      if (this.prevLuma) {
+        diffSum += Math.abs(y - this.prevLuma[i]);
+      }
+    }
+
+    const meanLuma = sum / n;
+    const stdLuma = Math.sqrt(Math.max(0, sumSq / n - meanLuma * meanLuma));
+    const motionDelta = this.prevLuma ? diffSum / n : 3;
+
+    let planarDispersion = 0;
+    if (this.prevLuma) {
+      planarDispersion = this._measurePlanarCoherence(this.prevLuma, this.currLuma, this.patchSize);
+      this.emaDispersion = this.hasDispersion
+        ? this.emaDispersion * 0.5 + planarDispersion * 0.5
+        : planarDispersion;
+      this.hasDispersion = true;
+    } else {
+      this.prevLuma = new Uint8Array(n);
+    }
+    this.prevLuma.set(this.currLuma);
+
+    return this._evaluateSignals(
+      { meanLuma, stdLuma, motionDelta, planarDispersion: this.emaDispersion, cameraWorldQuat, hasGyro, downDot },
+      dtMs
+    );
+  }
+
+  _evaluateSignals(
+    { meanLuma, stdLuma, motionDelta, planarDispersion, cameraWorldQuat, hasGyro, downDot },
+    dtMs
+  ) {
     let gyroSpeedRadSec = 0;
     if (hasGyro && cameraWorldQuat) {
       if (this.hasPrevGyro && dtMs > 0) {
@@ -166,10 +249,12 @@ export class SurfaceDetector {
       this.hasPrevGyro = true;
     }
 
-    // Lighting gate rejects pitch-black or covered lenses while allowing smooth glass & matte tables
-    const lightingOk = meanLuma >= 14 && !(stdLuma < 1.2 && meanLuma < 24);
-    const tiltOk = !hasGyro || downDot >= 0.14;
-    const steadyOk = motionDelta < 16.5 && gyroSpeedRadSec < 1.35;
+    // Lighting gate rejects covered/pitch-black lenses while cleanly allowing transparent glass or white tables
+    const lightingOk = meanLuma >= 14 && !(stdLuma < 1.1 && meanLuma < 24);
+    const tiltOk = !hasGyro || downDot >= 0.16;
+    const maxMotion = hasGyro ? 12.5 : 8.5;
+    const steadyOk = motionDelta < maxMotion && gyroSpeedRadSec < 0.85;
+    const planarOk = planarDispersion < 2.6;
 
     const dtSec = dtMs * 0.001;
     let reason = 'scanning';
@@ -180,19 +265,24 @@ export class SurfaceDetector {
     } else if (!tiltOk) {
       this.confidence = Math.max(0, this.confidence - dtSec * 1.8);
       reason = 'tilt';
+    } else if (!planarOk && gyroSpeedRadSec < 0.85) {
+      this.confidence = Math.max(0, this.confidence - dtSec * 0.85);
+      reason = 'uneven';
     } else if (!steadyOk) {
-      // Slow gentle bleed rather than instant drop once already locked on a surface
-      const bleed = this.isLocked ? 0.55 : 0.9;
+      const bleed = this.isLocked ? 0.5 : 0.95;
       this.confidence = Math.max(0, this.confidence - dtSec * bleed);
       reason = 'moving';
     } else {
-      // Steady surface in view -> ramps cleanly 0 -> 1 in ~0.55s
-      this.confidence = Math.min(1, this.confidence + dtSec * 1.85);
+      // Steady coherent flat surface ramps 0 -> 1 cleanly in ~0.6s
+      this.confidence = Math.min(1, this.confidence + dtSec * 1.68);
     }
 
     if (!this.isLocked && this.confidence >= 0.98) {
       this.isLocked = true;
-    } else if (this.isLocked && (!lightingOk || (hasGyro && downDot < 0.06) || this.confidence < 0.25)) {
+    } else if (
+      this.isLocked &&
+      (!lightingOk || (hasGyro && downDot < 0.07) || this.confidence < 0.25)
+    ) {
       this.isLocked = false;
     }
 
@@ -207,7 +297,46 @@ export class SurfaceDetector {
       downDot,
       meanLuma,
       motionDelta,
+      planarDispersion,
     };
     return this.lastResult;
+  }
+
+  analyze(videoEl, { cameraWorldQuat, hasGyro = false, downDot = 0.7 } = {}, nowMs = performance.now()) {
+    const dtMs = this.lastSampleMs > 0 ? Math.min(200, nowMs - this.lastSampleMs) : 65;
+    if (nowMs - this.lastSampleMs < 62 && this.lastSampleMs > 0) {
+      return this.lastResult;
+    }
+    this.lastSampleMs = nowMs;
+
+    if (this.ctx && videoEl && videoEl.readyState >= 2 && videoEl.videoWidth > 0) {
+      const vw = videoEl.videoWidth;
+      const vh = videoEl.videoHeight;
+      const roiSpan = Math.round(Math.min(vw, vh) * 0.44);
+      const sx = Math.max(0, Math.floor((vw - roiSpan) * 0.5));
+      const sy = Math.max(0, Math.floor((vh - roiSpan) * 0.5));
+
+      this.ctx.drawImage(videoEl, sx, sy, roiSpan, roiSpan, 0, 0, this.patchSize, this.patchSize);
+      const rgba = this.ctx.getImageData(0, 0, this.patchSize, this.patchSize).data;
+
+      const buf = new Uint8Array(this.patchSize * this.patchSize);
+      for (let i = 0, p = 0; i < buf.length; i++, p += 4) {
+        buf[i] = (rgba[p] * 77 + rgba[p + 1] * 150 + rgba[p + 2] * 29) >> 8;
+      }
+      return this.analyzeLumaBuffer(buf, { cameraWorldQuat, hasGyro, downDot }, dtMs);
+    }
+
+    return this._evaluateSignals(
+      {
+        meanLuma: 128,
+        stdLuma: 18,
+        motionDelta: 2,
+        planarDispersion: 0,
+        cameraWorldQuat,
+        hasGyro,
+        downDot,
+      },
+      dtMs
+    );
   }
 }

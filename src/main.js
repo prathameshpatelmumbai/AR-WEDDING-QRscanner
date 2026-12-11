@@ -540,7 +540,7 @@ class WeddingWebARApp {
       ? { position: this.smoother.position, quaternion: this.smoother.quaternion }
       : null;
     const pose = estimateQRPose(corners, qrWidthMeters, this.intrinsics, prevPose);
-    if (!pose || pose.rmse > 14.0) {
+    if (!pose || pose.rmse > 10.0) {
       this.missedFrames += 1;
       this.roiMissedCount += 1;
       return;
@@ -674,6 +674,13 @@ class WeddingWebARApp {
     }
 
     const now = performance.now();
+    if (this.gyro.hasReading) {
+      this.gyro.getCameraQuaternion(this._camWorldQuat, now);
+    }
+    this.visualTracker.cameraWorldPos.set(0, 0, 0);
+    this.visualTracker.prevLuma = null;
+    this.visualTracker.prevGyroQuat = this._camWorldQuat.clone();
+
     this.worldAnchor = {
       position: this.pendingSurfacePose.position.clone(),
       quaternion: this.pendingSurfacePose.quaternion.clone(),
@@ -682,7 +689,7 @@ class WeddingWebARApp {
     };
     this.anchorLocked = true;
     this.arScene.setSurfaceReticle({ visible: false });
-    this.arScene.setCameraWorldQuaternion(this._camWorldQuat);
+    this.arScene.setCameraWorldPose(this.visualTracker.cameraWorldPos, this._camWorldQuat);
     this.arScene.applyAnchorPose(this.worldAnchor.position, this.worldAnchor.quaternion);
     this.audio.unlock();
     this.stateMachine.confirmSurfacePlacement();
@@ -698,6 +705,7 @@ class WeddingWebARApp {
       dark: 'More light needed to detect flat surface',
       tilt: 'Tilt phone down toward any flat surface',
       moving: 'Hold steady over table, bed, glass or book…',
+      uneven: 'Aim directly over a flat, uncluttered surface',
       scanning: 'Identifying flat surface…',
       ready: 'Flat surface locked!',
     };
@@ -708,7 +716,7 @@ class WeddingWebARApp {
 
   _updateSurfaceDetectionLoop(now) {
     if (this.gyro.hasReading) {
-      this.gyro.getCameraQuaternion(this._camWorldQuat);
+      this.gyro.getCameraQuaternion(this._camWorldQuat, now);
       this._hasGyroAlign = true;
       this._gyroAlignQuat.identity();
     } else {
@@ -931,8 +939,14 @@ class WeddingWebARApp {
         }
 
         if (this.worldAnchor) {
+          const fovDeg = this.config.tracking?.cameraFovDeg ?? 62;
+          const sceneDepth = Math.max(
+            0.24,
+            this.worldAnchor.position.distanceTo(this.visualTracker.cameraWorldPos)
+          );
+
           if (this.gyro.hasReading) {
-            this.gyro.getCameraQuaternion(this._camWorldQuat);
+            this.gyro.getCameraQuaternion(this._camWorldQuat, now);
             // If gyro started after pre-gyro spawn, align gyro to current visual frame without moving worldAnchor
             if (!this._hasGyroAlign) {
               this._gyroAlignQuat
@@ -943,17 +957,34 @@ class WeddingWebARApp {
             if (!this.worldAnchor.anchoredWithGyro) {
               this._camWorldQuat.premultiply(this._gyroAlignQuat).normalize();
             }
-          } else {
-            // Fallback visual rotation tracking if phone lacks gyro or iOS motion permission was denied
-            this.visualTracker.updateFromVideo(
+
+            // Visual-Inertial Odometry: recover 3DoF lateral/depth translation during mid & fast motions
+            const vio = this.visualTracker.trackFrame(
               this.videoEl,
-              this.config.tracking?.cameraFovDeg ?? 62,
+              {
+                cameraWorldQuat: this._camWorldQuat,
+                hasGyro: true,
+                sceneDepthMeters: sceneDepth,
+                fovDeg,
+              },
               now
             );
-            this._camWorldQuat.copy(this.visualTracker.quat);
+            this.arScene.setCameraWorldPose(vio.cameraWorldPos, this._camWorldQuat);
+          } else {
+            // Gyroless fallback: pyramidal sub-pixel visual orientation tracking (fixed pitch sign)
+            const vio = this.visualTracker.trackFrame(
+              this.videoEl,
+              {
+                hasGyro: false,
+                sceneDepthMeters: sceneDepth,
+                fovDeg,
+              },
+              now
+            );
+            this._camWorldQuat.copy(vio.quat);
+            this.arScene.setCameraWorldPose(vio.cameraWorldPos, this._camWorldQuat);
           }
 
-          this.arScene.setCameraWorldQuaternion(this._camWorldQuat);
           this.arScene.applyAnchorPose(this.worldAnchor.position, this.worldAnchor.quaternion);
         } else {
           // Pre-spawn: keep visual tracker synced to baseline

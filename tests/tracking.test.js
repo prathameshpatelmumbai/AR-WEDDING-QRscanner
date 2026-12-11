@@ -13,6 +13,8 @@ import { PoseSmoother } from '../src/ar/oneEuroFilter.js';
 import { AR_STATES, InvitationStateMachine } from '../src/ar/stateMachine.js';
 import { SurfaceDetector, computeHorizontalSurfacePose } from '../src/ar/surfaceDetector.js';
 import { PinchZoomController } from '../src/ui/pinchZoom.js';
+import { WorldOrientationTracker } from '../src/ar/gyroTracker.js';
+import { VisualMotionTracker } from '../src/ar/visualMotionTracker.js';
 
 /**
  * Helper: project 4 QR object corners using a ground-truth Three.js camera pose
@@ -395,5 +397,139 @@ describe('Flat Surface Reticle, Tap Placement & 2-Finger Circular Rotation', () 
     } finally {
       globalThis.document = origDoc;
     }
+  });
+});
+
+/**
+ * Helper: render synthetic 3D scene dots with Gaussian splats onto a w x h luma buffer
+ * for mathematical validation of optical flow pitch sign, fast motion range, and 3DoF translation.
+ */
+function renderSyntheticLumaScene(camPos, camQuat, w = 90, h = 160, fovDeg = 62) {
+  const buf = new Uint8Array(w * h);
+  buf.fill(90);
+
+  const cam = new THREE.PerspectiveCamera(fovDeg, w / h, 0.02, 10);
+  cam.position.copy(camPos);
+  cam.quaternion.copy(camQuat);
+  cam.updateMatrixWorld();
+
+  // Deterministic grid of high-contrast 3D anchors lying on the Z = -0.40 plane
+  const blobs = [];
+  for (let gx = -5; gx <= 5; gx++) {
+    for (let gy = -6; gy <= 6; gy++) {
+      const p3 = new THREE.Vector3(gx * 0.08, gy * 0.08, -0.4);
+      const ndc = p3.clone().project(cam);
+      if (ndc.z < 1 && Math.abs(ndc.x) < 1.15 && Math.abs(ndc.y) < 1.15) {
+        blobs.push({
+          ux: (ndc.x * 0.5 + 0.5) * w,
+          vy: (-ndc.y * 0.5 + 0.5) * h,
+          amp: ((gx + gy) & 1) === 0 ? 130 : -75,
+        });
+      }
+    }
+  }
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      let val = 100;
+      for (let i = 0; i < blobs.length; i++) {
+        const b = blobs[i];
+        const dx = x - b.ux;
+        const dy = y - b.vy;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < 18) {
+          val += b.amp * Math.exp(-d2 * 0.32);
+        }
+      }
+      buf[y * w + x] = Math.max(0, Math.min(255, Math.round(val)));
+    }
+  }
+  return buf;
+}
+
+describe('High-Accuracy VIO 6DoF Tracking, Low-Latency IMU & Planar Surface Verification', () => {
+  it('tracks fast yaw/pitch turns with adaptive IMU SLERP & lead under < 2.5 deg lag', () => {
+    const tracker = new WorldOrientationTracker();
+    // Simulate rapid 180 deg/s rotation (3.6 deg per 20ms frame) across 8 frames
+    for (let i = 0; i <= 8; i++) {
+      tracker.feedOrientation(i * 3.6, 55, 0, 0, i * 20);
+    }
+    const qSmooth = tracker.getCameraQuaternion(new THREE.Quaternion(), 8 * 20 + 8);
+    const angleDiffDeg = THREE.MathUtils.radToDeg(qSmooth.angleTo(tracker.rawQuat));
+    expect(angleDiffDeg).toBeLessThan(2.5);
+  });
+
+  it('recovers fast non-gyro rotation (+pitch sign & large 12px/frame step) via pyramidal optical flow', () => {
+    const vio = new VisualMotionTracker();
+    const q0 = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, 0, 'YXZ'));
+    // Positive +0.085 rad UP pitch (~5 deg, moves points down ~+11 px!) and -0.075 rad yaw RIGHT
+    const q1 = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.085, -0.075, 0, 'YXZ'));
+
+    const f0 = renderSyntheticLumaScene(new THREE.Vector3(), q0);
+    const f1 = renderSyntheticLumaScene(new THREE.Vector3(), q1);
+
+    vio.trackLumaFrame(f0, { w: 90, h: 160, fovDeg: 62, hasGyro: false });
+    const res = vio.trackLumaFrame(f1, { w: 90, h: 160, fovDeg: 62, hasGyro: false });
+
+    expect(res.inliers).toBeGreaterThanOrEqual(4);
+    expect(vio.pitchRad).toBeGreaterThan(0.055); // strictly positive (+pitch UP fixed!)
+    expect(vio.yawRad).toBeLessThan(-0.045);    // right turn (-yaw)
+  });
+
+  it('recovers genuine 3DoF camera lateral & forward translation when IMU orientation is supplied', () => {
+    const vio = new VisualMotionTracker();
+    const qCam = new THREE.Quaternion();
+    const p0 = new THREE.Vector3(0, 0, 0);
+    // Camera moves +0.035m RIGHT (+X) and +0.025m CLOSER (-Z) relative to textured surface at Z=-0.40
+    const p1 = new THREE.Vector3(0.035, 0, -0.025);
+
+    const f0 = renderSyntheticLumaScene(p0, qCam);
+    const f1 = renderSyntheticLumaScene(p1, qCam);
+
+    vio.trackLumaFrame(f0, {
+      w: 90,
+      h: 160,
+      fovDeg: 62,
+      cameraWorldQuat: qCam,
+      hasGyro: true,
+      sceneDepthMeters: 0.4,
+    });
+    const res = vio.trackLumaFrame(f1, {
+      w: 90,
+      h: 160,
+      fovDeg: 62,
+      cameraWorldQuat: qCam,
+      hasGyro: true,
+      sceneDepthMeters: 0.4,
+    });
+
+    expect(res.inliers).toBeGreaterThanOrEqual(4);
+    expect(res.cameraWorldPos.x).toBeGreaterThan(0.022);
+    expect(res.cameraWorldPos.z).toBeLessThan(-0.012);
+  });
+
+  it('rejects split-depth non-planar surfaces while locking coherent flat scenes', () => {
+    const det = new SurfaceDetector();
+    const w = 64;
+    const mkFrame = (topShift, botShift) => {
+      const buf = new Uint8Array(w * w);
+      for (let y = 0; y < w; y++) {
+        const shift = y < w / 2 ? topShift : botShift;
+        for (let x = 0; x < w; x++) {
+          const sx = x - shift;
+          const v = 120 + 60 * Math.sin(sx * 0.45) * Math.cos(y * 0.45);
+          buf[y * w + x] = Math.max(0, Math.min(255, Math.round(v)));
+        }
+      }
+      return buf;
+    };
+
+    const qDown = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.7, 0, 0, 'YXZ'));
+    // Feed multi-depth split parallax (top moves +3px while bottom moves -3px -> dispersion 6px!)
+    let res = det.analyzeLumaBuffer(mkFrame(0, 0), { cameraWorldQuat: qDown, hasGyro: true, downDot: 0.65 }, 65);
+    res = det.analyzeLumaBuffer(mkFrame(3, -3), { cameraWorldQuat: qDown, hasGyro: true, downDot: 0.65 }, 65);
+    expect(res.ready).toBe(false);
+    expect(res.planarDispersion).toBeGreaterThan(2.6);
+    expect(res.reason).toBe('uneven');
   });
 });

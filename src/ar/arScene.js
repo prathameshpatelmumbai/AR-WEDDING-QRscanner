@@ -294,11 +294,18 @@ export class WeddingARScene {
   }
 
   setSurfaceReticle({ visible, position = null, quaternion = null, ready = false, confidence = 0 } = {}) {
+    const wasVisible = this.surfaceReticleGroup.visible;
     this.surfaceReticleGroup.visible = Boolean(visible);
     if (!visible) return;
 
-    if (position) this.surfaceReticleGroup.position.copy(position);
-    if (quaternion) this.surfaceReticleGroup.quaternion.copy(quaternion);
+    if (position) {
+      if (wasVisible) this.surfaceReticleGroup.position.lerp(position, 0.45);
+      else this.surfaceReticleGroup.position.copy(position);
+    }
+    if (quaternion) {
+      if (wasVisible) this.surfaceReticleGroup.quaternion.slerp(quaternion, 0.45).normalize();
+      else this.surfaceReticleGroup.quaternion.copy(quaternion);
+    }
     this._reticleReady = Boolean(ready);
 
     if (ready) {
@@ -338,10 +345,15 @@ export class WeddingARScene {
     this.pinchGroup.scale.setScalar(this.pinchScale);
   }
 
-  setCameraWorldQuaternion(quat) {
-    this.camera.position.set(0, 0, 0);
+  setCameraWorldPose(position, quat) {
+    if (position) this.camera.position.copy(position);
+    else this.camera.position.set(0, 0, 0);
     this.camera.quaternion.copy(quat);
     this.camera.updateMatrixWorld();
+  }
+
+  setCameraWorldQuaternion(quat) {
+    this.setCameraWorldPose(null, quat);
   }
 
   resetAnchor() {

@@ -36,11 +36,11 @@
     "lostTimeoutMs": 2200,
     "useGyroDropoutSmoothing": true,
     "oneEuro": {
-      "minCutoff": 0.85,
-      "beta": 14.0,
+      "minCutoff": 1.0,
+      "beta": 18.0,
       "dCutoff": 1.0
     },
-    "rotationSlerpAlpha": 0.16,
+    "rotationSlerpAlpha": 0.28,
     "mindar": {
       "enabled": false,
       "targetSrc": "./targets/wedding-card.mind"
