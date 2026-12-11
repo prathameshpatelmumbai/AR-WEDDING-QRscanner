@@ -28,32 +28,47 @@ export class AssetPreloader {
       groom: null,
       bride: null,
       popper: null,
+      coupleTexture: null,
     };
+    this.textureLoader = new THREE.TextureLoader();
     this.loadingPromise = null;
   }
 
   preloadAll(onProgress) {
     if (this.loadingPromise) return this.loadingPromise;
 
-    const entries = [
-      ['groom', this.config.models?.groom || './models/groom.glb'],
-      ['bride', this.config.models?.bride || './models/bride.glb'],
-      ['popper', this.config.models?.popper || './models/popper.glb'],
-    ];
+    const displayMode = this.config.models?.coupleDisplayMode || 'models';
+    const cutoutUrl = this.config.models?.coupleCutout;
+    const entries =
+      displayMode === 'cutout' && cutoutUrl
+        ? [
+            ['coupleTexture', cutoutUrl, 'texture'],
+            ['popper', this.config.models?.popper || './models/popper.glb', 'glb'],
+          ]
+        : [
+            ['groom', this.config.models?.groom || './models/groom.glb', 'glb'],
+            ['bride', this.config.models?.bride || './models/bride.glb', 'glb'],
+            ['popper', this.config.models?.popper || './models/popper.glb', 'glb'],
+          ];
 
-    const progressMap = { groom: 0, bride: 0, popper: 0 };
+    const progressMap = Object.fromEntries(entries.map(([key]) => [key, 0]));
     const report = () => {
-      const avg = (progressMap.groom + progressMap.bride + progressMap.popper) / 3;
+      const vals = Object.values(progressMap);
+      const avg = vals.reduce((s, v) => s + v, 0) / Math.max(1, vals.length);
       onProgress?.(Math.min(1, avg));
     };
 
-    const loadWithRetry = async ([key, url]) => {
+    const loadWithRetry = async ([key, url, kind]) => {
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
-          const asset = await this._loadNormalizedGLB(url, (p) => {
+          const onAssetProgress = (p) => {
             progressMap[key] = p;
             report();
-          });
+          };
+          const asset =
+            kind === 'texture'
+              ? await this._loadCutoutTexture(url, onAssetProgress)
+              : await this._loadNormalizedGLB(url, onAssetProgress);
           this.assets[key] = asset;
           progressMap[key] = 1;
           report();
@@ -152,18 +167,54 @@ export class AssetPreloader {
     });
   }
 
+  _loadCutoutTexture(url, onProgress) {
+    return new Promise((resolve, reject) => {
+      this.textureLoader.load(
+        url,
+        (tex) => {
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.anisotropy = 4;
+          tex.generateMipmaps = true;
+          tex.minFilter = THREE.LinearMipmapLinearFilter;
+          tex.magFilter = THREE.LinearFilter;
+          tex.needsUpdate = true;
+          onProgress?.(1);
+          const width = tex.image?.naturalWidth || tex.image?.width || 881;
+          const height = tex.image?.naturalHeight || tex.image?.height || 1023;
+          resolve({
+            texture: tex,
+            width,
+            height,
+            aspect: width / Math.max(1, height),
+          });
+        },
+        (evt) => {
+          if (evt.lengthComputable && evt.total > 0) {
+            onProgress?.(evt.loaded / evt.total);
+          }
+        },
+        (err) => reject(err)
+      );
+    });
+  }
+
   dispose() {
     for (const key of Object.keys(this.assets)) {
       const asset = this.assets[key];
       if (!asset) continue;
-      asset.scene.traverse((obj) => {
-        if (obj.isMesh) {
-          obj.geometry?.dispose();
-          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-          for (const m of mats) m?.dispose();
-        }
-      });
-      asset.mixer?.stopAllAction();
+      if (asset.texture) {
+        asset.texture.dispose();
+      }
+      if (asset.scene) {
+        asset.scene.traverse((obj) => {
+          if (obj.isMesh) {
+            obj.geometry?.dispose();
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const m of mats) m?.dispose();
+          }
+        });
+        asset.mixer?.stopAllAction();
+      }
       this.assets[key] = null;
     }
     this.dracoLoader?.dispose();

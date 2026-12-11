@@ -90,6 +90,9 @@ export class WeddingARScene {
 
     this.coupleSpinGroup = new THREE.Group();
     this.coupleAlignGroup.add(this.coupleSpinGroup);
+    this.coupleCutoutMesh = null;
+    this.coupleCutoutGeo = null;
+    this.coupleCutoutMat = null;
 
     this.groomAsset = null;
     this.brideAsset = null;
@@ -130,6 +133,44 @@ export class WeddingARScene {
 
   attachModels(assets) {
     if (!assets) return;
+
+    if (assets.coupleTexture && !this.coupleCutoutMesh) {
+      const texInfo = assets.coupleTexture;
+      const cardHeight = this.card?.dimensions?.height || this.config.qr?.cardHeightMeters || 0.148;
+      const cutoutW = this.config.models?.cutoutWidthMeters || 0.095;
+      const cutoutH = cutoutW / Math.max(0.2, texInfo.aspect || 0.8612);
+
+      const geo = new THREE.PlaneGeometry(cutoutW, cutoutH);
+      // Anchor bottom edge cleanly at y = 0 so it sits flush on top edge of card
+      geo.translate(0, cutoutH * 0.5, 0);
+
+      const mat = new THREE.MeshStandardMaterial({
+        map: texInfo.texture,
+        emissive: new THREE.Color('#ffffff'),
+        emissiveMap: texInfo.texture,
+        emissiveIntensity: 0.22,
+        transparent: true,
+        alphaTest: 0.24,
+        roughness: 0.68,
+        metalness: 0.04,
+        side: THREE.DoubleSide,
+      });
+      mat.userData.baseOpacity = 1.0;
+
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.name = 'CoupleCutoutStandee';
+      mesh.castShadow = true;
+      mesh.receiveShadow = false;
+
+      // Stand 90 degrees perpendicular to card surface along topmost side when seen from front
+      this.coupleAlignGroup.rotation.x = Math.PI * 0.5;
+      this.coupleAlignGroup.position.set(0, cardHeight * 0.5 - 0.002, 0.001);
+      this.coupleSpinGroup.add(mesh);
+
+      this.coupleCutoutGeo = geo;
+      this.coupleCutoutMat = mat;
+      this.coupleCutoutMesh = mesh;
+    }
 
     if (assets.groom && !this.groomAsset) {
       this.groomAsset = assets.groom;
@@ -256,12 +297,20 @@ export class WeddingARScene {
       const popScale = Math.max(0.001, spring);
       this.coupleAlignGroup.scale.setScalar(popScale);
 
-      // Arc upward during rise and settle neatly on open card surface
-      const arcBoost = Math.sin(r * Math.PI) * 0.012;
-      this.coupleAlignGroup.position.z = 0.002 + arcBoost;
-
-      // Continuous Y-axis rotation in ROTATE_LOOP (~20 deg/sec)
-      this.coupleSpinGroup.rotation.y = snapshot.coupleSpinAngleRad;
+      // Arc upward during rise and settle neatly on card (keep standee flush on top rim)
+      if (this.coupleCutoutMesh) {
+        this.coupleAlignGroup.position.z = 0.001;
+        const spinMode = this.config.models?.cutoutSpinMode || 'sway';
+        this.coupleSpinGroup.rotation.y =
+          spinMode === 'spin'
+            ? snapshot.coupleSpinAngleRad
+            : Math.sin(snapshot.coupleSpinAngleRad * 2.4) * 0.18;
+      } else {
+        const arcBoost = Math.sin(r * Math.PI) * 0.012;
+        this.coupleAlignGroup.position.z = 0.002 + arcBoost;
+        // Continuous Y-axis rotation in ROTATE_LOOP (~20 deg/sec)
+        this.coupleSpinGroup.rotation.y = snapshot.coupleSpinAngleRad;
+      }
 
       // Subtle breathing bob + embedded AnimationMixer
       const breathe = 1 + 0.018 * Math.sin(timeSec * 3.1);
@@ -279,6 +328,9 @@ export class WeddingARScene {
     const opacity = snapshot.opacity;
     if (Math.abs(opacity - this._lastCardOpacity) > 0.005) {
       this.card.setOpacity(opacity);
+      if (this.coupleCutoutMat) {
+        this.coupleCutoutMat.opacity = opacity;
+      }
       this.groomAsset?.setOpacity(opacity);
       this.brideAsset?.setOpacity(opacity);
       this._shadowMat.opacity = 0.34 * opacity;
@@ -312,6 +364,8 @@ export class WeddingARScene {
 
   dispose() {
     this.card.dispose();
+    this.coupleCutoutGeo?.dispose();
+    this.coupleCutoutMat?.dispose();
     this.celebration.dispose();
     this._shadowGeo.dispose();
     this._shadowMat.dispose();

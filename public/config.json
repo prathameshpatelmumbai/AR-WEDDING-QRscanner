@@ -63,6 +63,10 @@
     "blueGlow": "#38BDF8"
   },
   "models": {
+    "coupleDisplayMode": "cutout",
+    "coupleCutout": "./textures/couple-cutout.webp",
+    "cutoutWidthMeters": 0.095,
+    "cutoutSpinMode": "sway",
     "groom": "./models/groom.glb",
     "bride": "./models/bride.glb",
     "popper": "./models/popper.glb",

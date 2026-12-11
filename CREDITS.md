@@ -10,6 +10,7 @@ All external libraries and generated 3D assets used in this project use permissi
 | Stylized Chibi Indian Bride (Lehenga, Dupatta & Jewellery) | `public/models/bride.glb` | Project Original (`scripts/generate_assets.py`) | CC0 1.0 Universal | Procedural Blender 3.4 Python (`bpy`) pipeline, Draco-compressed glTF 2.0 |
 | Festive Indian Party Popper Cone | `public/models/popper.glb` | Project Original (`scripts/generate_assets.py`) | CC0 1.0 Universal | Procedural Blender 3.4 Python (`bpy`) pipeline, Draco-compressed glTF 2.0 |
 | Hinged Ornate Wedding Invitation Card | Procedural in `src/ar/invitationCard.js` | Project Original | MIT / CC0 | Three.js procedural geometry + Canvas2D PBR gold-foil & maroon velvet textures |
+| Couple Portrait Cutout Standee | `public/textures/couple-cutout.webp` | User-supplied photograph (`scripts/process_couple_chromakey.py`) | Project Use | Chroma-keyed & despilled WebP RGBA sprite standing 90° perpendicular at card top edge |
 
 ## Optional External Asset Sources (Documented for Blender MCP Workflows)
 
