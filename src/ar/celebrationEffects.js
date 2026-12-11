@@ -64,14 +64,14 @@ export class CelebrationEffects {
     this.popperGroup = new THREE.Group();
     this.group.add(this.popperGroup);
 
-    this.confettiCount = 110;
-    this.streamerCount = 30;
-    this.bluePopCount = 20;
-    this.auraOrbCount = 12;
+    this.confettiCount = 92;
+    this.streamerCount = 24;
+    this.bluePopCount = 18;
+    this.auraOrbCount = 10;
 
     this.isBursting = false;
     this.burstTime = 0;
-    this.burstDuration = config.animations?.celebrationDurationSec ?? 3.2;
+    this.burstDuration = config.animations?.popperBurstDurationSec ?? 4.6;
     this.auraIntensity = 0;
 
     this._initConfetti();
@@ -89,21 +89,26 @@ export class CelebrationEffects {
       this.popperGroup.remove(this.popperGroup.children[0]);
     }
 
-    const leftCone = popperAsset.scene.clone(true);
-    const rightCone = popperAsset.scene.clone(true);
+    // 4 perimeter popper cones positioned around the book pointing outward & upward in every direction
+    const placements = [
+      { pos: [-0.056, -0.068, 0.010], rot: [-0.55, -0.35, -2.35] }, // bottom-left -> outward SW
+      { pos: [0.056, -0.068, 0.010], rot: [-0.55, 0.35, 2.35] },   // bottom-right -> outward SE
+      { pos: [-0.056, 0.068, 0.010], rot: [0.55, -0.35, -0.78] },  // top-left -> outward NW
+      { pos: [0.056, 0.068, 0.010], rot: [0.55, 0.35, 0.78] },     // top-right -> outward NE
+    ];
 
-    // Position flanking lower corners of the compact card (0.105 x 0.148) pointing inward & up (+Z)
-    leftCone.position.set(-0.056, -0.056, 0.008);
-    leftCone.rotation.set(Math.PI * 0.32, 0, -0.52);
-    leftCone.scale.setScalar(this._popperBaseScale);
+    this.popperCones = placements.map((cfg) => {
+      const cone = popperAsset.scene.clone(true);
+      cone.position.set(cfg.pos[0], cfg.pos[1], cfg.pos[2]);
+      cone.rotation.set(cfg.rot[0], cfg.rot[1], cfg.rot[2]);
+      cone.scale.setScalar(this._popperBaseScale);
+      cone.userData.basePos = new THREE.Vector3(cfg.pos[0], cfg.pos[1], cfg.pos[2]);
+      this.popperGroup.add(cone);
+      return cone;
+    });
 
-    rightCone.position.set(0.056, -0.056, 0.008);
-    rightCone.rotation.set(Math.PI * 0.32, 0, 0.52);
-    rightCone.scale.setScalar(this._popperBaseScale);
-
-    this.leftPopper = leftCone;
-    this.rightPopper = rightCone;
-    this.popperGroup.add(leftCone, rightCone);
+    this.leftPopper = this.popperCones[0];
+    this.rightPopper = this.popperCones[1];
     this.popperGroup.visible = false;
   }
 
@@ -276,21 +281,25 @@ export class CelebrationEffects {
     this.auraGroup.visible = true;
 
     const origins = [
-      new THREE.Vector3(-0.050, -0.040, 0.025),
-      new THREE.Vector3(0.050, -0.040, 0.025),
+      new THREE.Vector3(-0.048, -0.058, 0.016),
+      new THREE.Vector3(0.048, -0.058, 0.016),
+      new THREE.Vector3(-0.048, 0.058, 0.016),
+      new THREE.Vector3(0.048, 0.058, 0.016),
+      new THREE.Vector3(0.0, 0.0, 0.022),
     ];
 
     for (let i = 0; i < this.confettiCount; i++) {
       const p = this.confettiParticles[i];
-      const side = i % 2;
-      p.pos.copy(origins[side]);
+      const origin = origins[i % origins.length];
+      p.pos.copy(origin);
 
-      // Aim inward and upward along +Z out of card
-      const inwardX = side === 0 ? 0.088 : -0.088;
+      // Full 360-degree omnidirectional radial blast out in every direction around the book
+      const azimuth = (i / this.confettiCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.45;
+      const radialSpeed = 0.14 + Math.random() * 0.22;
       p.vel.set(
-        inwardX + (Math.random() - 0.5) * 0.17,
-        0.07 + (Math.random() - 0.3) * 0.14,
-        0.25 + Math.random() * 0.22
+        Math.cos(azimuth) * radialSpeed,
+        Math.sin(azimuth) * radialSpeed,
+        0.24 + Math.random() * 0.25
       );
       p.rot.set(Math.random() * 6.28, Math.random() * 6.28, Math.random() * 6.28);
       p.angVel.set(
@@ -298,18 +307,19 @@ export class CelebrationEffects {
         (Math.random() - 0.5) * 14,
         (Math.random() - 0.5) * 14
       );
-      p.scale = 0.75 + Math.random() * 0.65;
+      p.scale = 0.78 + Math.random() * 0.65;
     }
 
     for (let i = 0; i < this.streamerCount; i++) {
       const s = this.streamerParticles[i];
-      const side = i % 2;
-      s.pos.copy(origins[side]);
-      const inwardX = side === 0 ? 0.10 : -0.10;
+      const origin = origins[i % origins.length];
+      s.pos.copy(origin);
+      const azimuth = (i / this.streamerCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
+      const radialSpeed = 0.16 + Math.random() * 0.22;
       s.vel.set(
-        inwardX + (Math.random() - 0.5) * 0.16,
-        0.08 + (Math.random() - 0.35) * 0.16,
-        0.28 + Math.random() * 0.20
+        Math.cos(azimuth) * radialSpeed,
+        Math.sin(azimuth) * radialSpeed,
+        0.28 + Math.random() * 0.22
       );
       s.rot.set(Math.random() * 6.28, Math.random() * 6.28, Math.random() * 6.28);
       s.angVel.set((Math.random() - 0.5) * 9, (Math.random() - 0.5) * 9, (Math.random() - 0.5) * 9);
@@ -389,16 +399,17 @@ export class CelebrationEffects {
     this.confettiMesh.material.opacity = fadeOut * globalOpacity;
     this.streamerMesh.material.opacity = fadeOut * globalOpacity;
 
-    // Subtle popper cone recoil kick in first 0.35s, shrink away at end
-    if (this.leftPopper && this.rightPopper) {
+    // Popper cones recoil kick in first 0.35s, shrink away smoothly at end
+    if (this.popperCones && this.popperCones.length > 0) {
       const popIn = Math.min(1, this.burstTime / 0.16);
-      const popOut = progress > 0.78 ? Math.max(0, 1 - (progress - 0.78) / 0.22) : 1.0;
-      const recoil = Math.exp(-this.burstTime * 10) * Math.sin(this.burstTime * 28) * 0.012;
+      const popOut = progress > 0.72 ? Math.max(0, 1 - (progress - 0.72) / 0.28) : 1.0;
+      const recoil = Math.exp(-this.burstTime * 10) * Math.sin(this.burstTime * 28) * 0.010;
       const s = this._popperBaseScale * popIn * popOut;
-      this.leftPopper.scale.setScalar(s);
-      this.rightPopper.scale.setScalar(s);
-      this.leftPopper.position.z = 0.012 - recoil;
-      this.rightPopper.position.z = 0.012 - recoil;
+      for (const cone of this.popperCones) {
+        cone.scale.setScalar(s);
+        const bp = cone.userData.basePos;
+        if (bp) cone.position.z = bp.z + 0.004 - recoil;
+      }
     }
 
     // Confetti physics (gravity along -Z card normal)

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createInvitationCard } from './invitationCard.js';
 import { CelebrationEffects } from './celebrationEffects.js';
+import { JungleScene } from './jungleScene.js';
 import { AR_STATES } from './stateMachine.js';
 
 function easeOutBack(x) {
@@ -110,7 +111,12 @@ export class WeddingARScene {
     this.celebration = new CelebrationEffects(config);
     this.floatGroup.add(this.celebration.group);
 
+    // Page 2 Jungle diorama (trees, rock, 4 running animals & 5 flapping birds)
+    this.jungleScene = new JungleScene(config);
+    this.floatGroup.add(this.jungleScene.group);
+
     this._lastCardOpacity = 1;
+    this._lastCoupleOpacity = 1;
   }
 
   _buildNaturalEnvironment() {
@@ -523,15 +529,17 @@ export class WeddingARScene {
       this._contactMat.opacity = 0.52 * Math.min(1, growScale) * opacity;
     }
 
-    // Card hinge open
+    // Card hinge open & automatic Page 2 flip
     this.card.setOpenProgress(snapshot.openProgress);
+    this.card.setPage2FlipProgress(snapshot.page2FlipProgress || 0);
 
-    // Couple springy pop-out rise from inside the card
-    if (snapshot.riseProgress > 0) {
+    // Couple springy pop-out rise from inside Page 1 (fades smoothly as Page 1 flips to Page 2)
+    const coupleAlpha = opacity * (snapshot.page1CoupleOpacity ?? 1.0);
+    if (snapshot.riseProgress > 0 && (snapshot.page1CoupleOpacity ?? 1.0) > 0.01) {
       this.coupleAlignGroup.visible = true;
       const r = snapshot.riseProgress;
       const spring = easeOutBack(r);
-      const popScale = Math.max(0.001, spring);
+      const popScale = Math.max(0.001, spring * (snapshot.page1CoupleOpacity ?? 1.0));
       this.coupleAlignGroup.scale.setScalar(popScale);
 
       // Arc upward during rise and settle neatly on card (keep standee flush on top rim)
@@ -561,24 +569,38 @@ export class WeddingARScene {
       this.coupleAlignGroup.visible = false;
     }
 
+    if (Math.abs(coupleAlpha - this._lastCoupleOpacity) > 0.005) {
+      if (this.coupleCutoutMat) {
+        this.coupleCutoutMat.opacity = coupleAlpha;
+      }
+      this.groomAsset?.setOpacity(coupleAlpha);
+      this.brideAsset?.setOpacity(coupleAlpha);
+      this._lastCoupleOpacity = coupleAlpha;
+    }
+
     // Opacity fade when QR tracking is LOST -> resumes smoothly on re-detect
     if (Math.abs(opacity - this._lastCardOpacity) > 0.005) {
       this.card.setOpacity(opacity);
-      if (this.coupleCutoutMat) {
-        this.coupleCutoutMat.opacity = opacity;
-      }
-      this.groomAsset?.setOpacity(opacity);
-      this.brideAsset?.setOpacity(opacity);
       this._shadowMat.opacity = 0.44 * opacity;
       this._lastCardOpacity = opacity;
     }
 
-    // Show persistent soft blue aura once couple rises/celebrates/loops
+    // Show persistent soft blue aura during Page 1 couple display; clear cleanly for Page 2 Jungle
     const showAura =
-      snapshot.riseProgress > 0.5 ||
-      snapshot.isCelebrating ||
-      snapshot.isRotatingLoop;
+      !snapshot.isPage2 &&
+      (snapshot.riseProgress > 0.5 ||
+        snapshot.isCelebrating ||
+        snapshot.isRotatingLoop);
     this.celebration.update(dtSec, timeSec, showAura, opacity);
+
+    // Update Page 2 Jungle scenery + 10s running animals & flapping birds
+    this.jungleScene.update(
+      snapshot.page2FlipProgress || 0,
+      snapshot.wildlifeElapsedSec || 0,
+      snapshot.wildlifeDurationSec || 10.0,
+      timeSec,
+      opacity
+    );
 
     this._shadowFrameIdx = (this._shadowFrameIdx + 1) % this._shadowEveryNFrames;
     if (this._shadowFrameIdx === 0) {
@@ -612,6 +634,7 @@ export class WeddingARScene {
     this._reticleSweepGeo?.dispose();
     this._reticleSweepMat?.dispose();
     this.celebration.dispose();
+    this.jungleScene.dispose();
     this._shadowGeo.dispose();
     this._shadowMat.dispose();
     this.renderer.dispose();

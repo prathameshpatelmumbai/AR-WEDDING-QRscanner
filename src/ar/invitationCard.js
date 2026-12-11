@@ -402,14 +402,98 @@ function makeInsideRightTextures(config) {
   return { map, metalnessMap };
 }
 
+function makePage2JungleTextures(config) {
+  const gold = config.colors?.gold || '#E5B84B';
+  const brightGold = config.colors?.brightGold || '#FFD97D';
+
+  // Left spread (seen on the left leaf when Page 1 turns open) - lightweight 512x724 canvas
+  const w = 512;
+  const h = 724;
+  const leftC = document.createElement('canvas');
+  leftC.width = w;
+  leftC.height = h;
+  const lctx = leftC.getContext('2d');
+
+  const lbg = lctx.createLinearGradient(0, 0, w, h);
+  lbg.addColorStop(0, '#FCF8EB');
+  lbg.addColorStop(1, '#EFF6EB');
+  lctx.fillStyle = lbg;
+  lctx.fillRect(0, 0, w, h);
+
+  lctx.strokeStyle = '#2F6F4E';
+  lctx.lineWidth = 4;
+  lctx.strokeRect(20, 20, w - 40, h - 40);
+  lctx.strokeStyle = gold;
+  lctx.lineWidth = 2;
+  lctx.strokeRect(30, 30, w - 60, h - 60);
+
+  drawCornerFlourishes(lctx, w, h, 36, '#2F6F4E');
+  drawMandala(lctx, w * 0.5, h * 0.44, 130, '#2F6F4E', 0.14, 16);
+
+  lctx.textAlign = 'center';
+  lctx.fillStyle = '#1E5138';
+  lctx.font = 'bold 28px Georgia, serif';
+  lctx.fillText('Wilderness Blessing', w * 0.5, 220);
+
+  lctx.fillStyle = '#5B432C';
+  lctx.font = 'italic 20px Georgia, serif';
+  lctx.fillText('Forest spirits, joyful birds &', w * 0.5, 420);
+  lctx.fillText('untamed nature celebrate with us', w * 0.5, 452);
+
+  lctx.fillStyle = gold;
+  lctx.font = 'bold 24px Georgia, serif';
+  lctx.fillText('✦  Chapter Two  ✦', w * 0.5, 560);
+
+  // Right base meadow (Jungle 3D scene ground plane revealed under Page 1)
+  const rightC = document.createElement('canvas');
+  rightC.width = w;
+  rightC.height = h;
+  const rctx = rightC.getContext('2d');
+
+  const meadowGrad = rctx.createRadialGradient(w * 0.5, h * 0.52, 24, w * 0.5, h * 0.5, w * 0.85);
+  meadowGrad.addColorStop(0, '#5A8F49');
+  meadowGrad.addColorStop(0.55, '#3E6E3B');
+  meadowGrad.addColorStop(1, '#254727');
+  rctx.fillStyle = meadowGrad;
+  rctx.fillRect(0, 0, w, h);
+
+  // Soft sunlit forest clearing dirt oval trail for running animals
+  rctx.save();
+  rctx.strokeStyle = 'rgba(196, 164, 112, 0.55)';
+  rctx.lineWidth = 42;
+  rctx.beginPath();
+  rctx.ellipse(w * 0.52, h * 0.54, w * 0.28, h * 0.31, 0.08, 0, Math.PI * 2);
+  rctx.stroke();
+
+  rctx.strokeStyle = 'rgba(222, 194, 142, 0.35)';
+  rctx.lineWidth = 18;
+  rctx.beginPath();
+  rctx.ellipse(w * 0.52, h * 0.54, w * 0.28, h * 0.31, 0.08, 0, Math.PI * 2);
+  rctx.stroke();
+  rctx.restore();
+
+  // Ornate gold storybook border around jungle meadow
+  rctx.strokeStyle = brightGold;
+  rctx.lineWidth = 6;
+  rctx.strokeRect(16, 16, w - 32, h - 32);
+  drawCornerFlourishes(rctx, w, h, 24, brightGold);
+
+  const page2LeftMap = new THREE.CanvasTexture(leftC);
+  page2LeftMap.colorSpace = THREE.SRGBColorSpace;
+  const page2RightMap = new THREE.CanvasTexture(rightC);
+  page2RightMap.colorSpace = THREE.SRGBColorSpace;
+  return { page2LeftMap, page2RightMap };
+}
+
 /**
- * Create a hinged A5 portrait (15cm x 21cm) Indian Wedding Invitation Card
- * plus an update method for book-hinge animation and opacity fading.
+ * Create a hinged two-page A5 portrait Indian Wedding Invitation Book:
+ * - Cover opens to reveal Page 1 (couple & wedding details)
+ * - Page 1 leaf hinges open after 20s to reveal Page 2 (Jungle Meadow)
  */
 export function createInvitationCard(config) {
   const width = config.qr?.cardWidthMeters ?? 0.105;
   const height = config.qr?.cardHeightMeters ?? 0.148;
-  const thickness = 0.0024;
+  const thickness = 0.0020;
 
   const group = new THREE.Group();
   group.name = 'InvitationCard';
@@ -417,6 +501,7 @@ export function createInvitationCard(config) {
   const { map: coverFrontMap, metalnessMap: coverFrontMetal } = makeFrontCoverTextures(config);
   const insideLeftMap = makeInsideLeftTexture(config);
   const { map: insideRightMap, metalnessMap: insideRightMetal } = makeInsideRightTextures(config);
+  const { page2LeftMap, page2RightMap } = makePage2JungleTextures(config);
 
   const maroonEdgeMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(config.colors?.deepMaroon || '#3E0614'),
@@ -460,14 +545,30 @@ export function createInvitationCard(config) {
     opacity: 1,
   });
 
-  // BoxGeometry face order: +X, -X, +Y, -Y, +Z (front/top), -Z (back)
+  const page2LeftMat = new THREE.MeshStandardMaterial({
+    map: page2LeftMap,
+    roughness: 0.55,
+    metalness: 0.1,
+    transparent: true,
+    opacity: 1,
+  });
+
+  const page2RightMat = new THREE.MeshStandardMaterial({
+    map: page2RightMap,
+    roughness: 0.72,
+    metalness: 0.08,
+    transparent: true,
+    opacity: 1,
+  });
+
+  // Base cover (sits flat at z <= 0); +Z face holds Page 2 Jungle floor revealed after Page 1 turns!
   const baseGeo = new THREE.BoxGeometry(width, height, thickness);
   const baseMats = [
     goldTrimMat,
     maroonEdgeMat,
     goldTrimMat,
     goldTrimMat,
-    insideRightMat, // +Z inside right page!
+    page2RightMat,  // +Z Page 2 jungle meadow base
     maroonEdgeMat,  // -Z back of card
   ];
   const baseMesh = new THREE.Mesh(baseGeo, baseMats);
@@ -477,16 +578,38 @@ export function createInvitationCard(config) {
   group.add(baseMesh);
 
   // Decorative gold spine rod along left edge
-  const spineGeo = new THREE.CylinderGeometry(thickness * 0.65, thickness * 0.65, height + 0.002, 12);
+  const spineGeo = new THREE.CylinderGeometry(thickness * 0.72, thickness * 0.72, height + 0.002, 12);
   const spineMesh = new THREE.Mesh(spineGeo, goldTrimMat);
-  spineMesh.position.set(-width * 0.5, 0, 0);
+  spineMesh.position.set(-width * 0.5, 0, 0.0005);
   spineMesh.castShadow = true;
   group.add(spineMesh);
 
-  // Hinged Front Cover pivot along left spine (-width/2, 0, +0.0005)
+  // Middle Page 1 Leaf Pivot (sits cleanly at z = +0.0010 above base, flips left to reveal Page 2!)
+  const pageLeafPivot = new THREE.Group();
+  pageLeafPivot.name = 'CardPageLeafPivot';
+  pageLeafPivot.position.set(-width * 0.5, 0, 0.0010);
+  group.add(pageLeafPivot);
+
+  const pageLeafThick = 0.0010;
+  const pageLeafGeo = new THREE.BoxGeometry(width - 0.002, height - 0.002, pageLeafThick);
+  const pageLeafMats = [
+    goldTrimMat,
+    maroonEdgeMat,
+    goldTrimMat,
+    goldTrimMat,
+    insideRightMat, // +Z Page 1 wedding invitation (front of turning leaf)
+    page2LeftMat,   // -Z Page 2 left spread (back of turning leaf)
+  ];
+  const pageLeafMesh = new THREE.Mesh(pageLeafGeo, pageLeafMats);
+  pageLeafMesh.position.set((width - 0.002) * 0.5, 0, pageLeafThick * 0.5);
+  pageLeafMesh.castShadow = true;
+  pageLeafMesh.receiveShadow = true;
+  pageLeafPivot.add(pageLeafMesh);
+
+  // Hinged Front Cover pivot along left spine (clears page leaf at z = +0.0022)
   const coverPivot = new THREE.Group();
   coverPivot.name = 'CardCoverPivot';
-  coverPivot.position.set(-width * 0.5, 0, 0.0006);
+  coverPivot.position.set(-width * 0.5, 0, 0.0022);
   group.add(coverPivot);
 
   const coverGeo = new THREE.BoxGeometry(width, height, thickness);
@@ -504,22 +627,47 @@ export function createInvitationCard(config) {
   coverMesh.receiveShadow = true;
   coverPivot.add(coverMesh);
 
-  const allMaterials = [maroonEdgeMat, goldTrimMat, insideRightMat, coverFrontMat, insideLeftMat];
-  const allTextures = [coverFrontMap, coverFrontMetal, insideLeftMap, insideRightMap, insideRightMetal];
-  const allGeometries = [baseGeo, spineGeo, coverGeo];
+  const allMaterials = [
+    maroonEdgeMat,
+    goldTrimMat,
+    insideRightMat,
+    coverFrontMat,
+    insideLeftMat,
+    page2LeftMat,
+    page2RightMat,
+  ];
+  const allTextures = [
+    coverFrontMap,
+    coverFrontMetal,
+    insideLeftMap,
+    insideRightMap,
+    insideRightMetal,
+    page2LeftMap,
+    page2RightMap,
+  ];
+  const allGeometries = [baseGeo, spineGeo, pageLeafGeo, coverGeo];
 
   return {
     group,
     coverPivot,
+    pageLeafPivot,
     dimensions: { width, height, thickness },
     /**
-     * Set opening progress (0 = closed, 1 = opened ~138 degrees like a book).
+     * Set cover opening progress (0 = closed, 1 = opened ~140 degrees like a book).
      */
     setOpenProgress(t) {
       const clamped = Math.min(1, Math.max(0, t));
       const eased = easeInOutCubic(clamped);
       // Negative Y rotation swings +X cover out toward +Z and left toward -X
-      coverPivot.rotation.y = -eased * (Math.PI * 0.77);
+      coverPivot.rotation.y = -eased * (Math.PI * 0.78);
+    },
+    /**
+     * Flip Page 1 leaf open to the left (0 = showing Page 1, 1 = opened onto Page 2 Jungle).
+     */
+    setPage2FlipProgress(t) {
+      const clamped = Math.min(1, Math.max(0, t));
+      const eased = easeInOutCubic(clamped);
+      pageLeafPivot.rotation.y = -eased * (Math.PI * 0.745);
     },
     setOpacity(opacity) {
       for (const m of allMaterials) {

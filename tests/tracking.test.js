@@ -15,6 +15,7 @@ import { SurfaceDetector, computeHorizontalSurfacePose } from '../src/ar/surface
 import { PinchZoomController } from '../src/ui/pinchZoom.js';
 import { WorldOrientationTracker } from '../src/ar/gyroTracker.js';
 import { VisualMotionTracker } from '../src/ar/visualMotionTracker.js';
+import { JungleScene } from '../src/ar/jungleScene.js';
 
 /**
  * Helper: project 4 QR object corners using a ground-truth Three.js camera pose
@@ -596,5 +597,70 @@ describe('High-Accuracy VIO 6DoF Tracking, Low-Latency IMU & Planar Surface Veri
     });
     expect(vio._rawCamWorldPos.x).toBeLessThan(0.025);
     expect(locked.cameraWorldPos.length()).toBeLessThan(0.03);
+  });
+
+  it('opens Page 2 automatically 20s after Page 1 opens and disappears wildlife after 10s', () => {
+    const sm = new InvitationStateMachine({
+      cardGrowDurationSec: 1.0,
+      cardOpenDurationSec: 1.0,
+      coupleRiseDurationSec: 1.0,
+      celebrationDurationSec: 3.0,
+      page2DelaySec: 20.0,
+      page2OpenDurationSec: 1.0,
+      page2WildlifeDurationSec: 10.0,
+    });
+
+    const stepSec = (total) => {
+      let rem = total;
+      while (rem > 1e-6) {
+        const dt = Math.min(0.05, rem);
+        sm.update(dt);
+        rem -= dt;
+      }
+    };
+
+    sm.onCameraReady();
+    sm.startScanning();
+    sm.confirmSurfacePlacement();
+
+    // Advance past QR_FOUND (0.18s) -> CARD_GROW (1.0s) -> CARD_OPEN (1.0s)
+    stepSec(2.25);
+    expect(sm.state).toBe(AR_STATES.COUPLE_RISE);
+
+    // Advance 19.5s total since Page 1 opened -> still Page 1 ROTATE_LOOP
+    stepSec(19.5);
+    expect(sm.state).toBe(AR_STATES.ROTATE_LOOP);
+
+    // Pass 20.0s mark -> Page 2 automatically opens!
+    stepSec(0.75);
+    expect(sm.state).toBe(AR_STATES.PAGE2_OPEN);
+
+    // Finish 1.0s Page 2 leaf flip -> PAGE2_ACTIVE (animals & birds running/flapping)
+    stepSec(1.1);
+    expect(sm.state).toBe(AR_STATES.PAGE2_ACTIVE);
+
+    // Verify JungleScene runs Dog/Wolf/Lion/Fawn + Birds smoothly for 10s and hides them after 10s
+    const jungle = new JungleScene({});
+    jungle.update(1.0, 5.0, 10.0, 27.0, 1.0);
+    expect(jungle.group.visible).toBe(true);
+    expect(jungle.sceneryGroup.visible).toBe(true);
+    expect(jungle.wildlifeGroup.visible).toBe(true);
+    expect(jungle.animals.length).toBe(4);
+    expect(jungle.birds.length).toBe(5);
+
+    // Advance 10.0s in PAGE2_ACTIVE -> transitions to PAGE2_SETTLED and wildlife disappears
+    stepSec(10.1);
+    expect(sm.state).toBe(AR_STATES.PAGE2_SETTLED);
+    const settledSnap = sm.getSnapshot();
+    jungle.update(
+      settledSnap.page2FlipProgress,
+      settledSnap.wildlifeElapsedSec,
+      settledSnap.wildlifeDurationSec,
+      38.0,
+      settledSnap.opacity
+    );
+    expect(jungle.sceneryGroup.visible).toBe(true);
+    expect(jungle.wildlifeGroup.visible).toBe(false);
+    jungle.dispose();
   });
 });

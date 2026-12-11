@@ -1060,7 +1060,9 @@ class WeddingWebARApp {
 
       if (demoStep === 'surface' && !this.worldAnchor && this.qrScannedForSurface) {
         this._updateSurfaceDetectionLoop(now);
-      } else if (demoStep !== 'surface' && this.assetsReady && !this.stateMachine.hasStartedExperience) {
+      } else if (demoStep === 'page2' && this.assetsReady && !this.stateMachine.hasStartedExperience) {
+        this.stateMachine.jumpToPage2();
+      } else if (demoStep !== 'surface' && demoStep !== 'page2' && this.assetsReady && !this.stateMachine.hasStartedExperience) {
         this.stateMachine.onTargetFound();
       }
 
@@ -1094,12 +1096,19 @@ class WeddingWebARApp {
     );
 
     if (nextState === AR_STATES.CARD_OPEN && prevState === AR_STATES.CARD_GROW) {
+      // Pop 360-degree party poppers immediately in every direction as the book page opens!
+      this.arScene.celebration.triggerBurst();
       this.audio.playCardOpenChime();
+      this.audio.playPopperBurst();
     }
 
-    if (nextState === AR_STATES.CELEBRATION && prevState === AR_STATES.COUPLE_RISE) {
+    if (nextState === AR_STATES.PAGE2_OPEN) {
       this.arScene.celebration.triggerBurst();
+      this.audio.playCardOpenChime();
       this.audio.playPopperBurst();
+      if (!this.isDemoMode) {
+        this.showToast('Chapter Two • Jungle Wildlife Celebration!', 3200);
+      }
     }
 
     if (nextState === AR_STATES.ROTATE_LOOP && !this.hasShownPinchHint && !this.isDemoMode) {

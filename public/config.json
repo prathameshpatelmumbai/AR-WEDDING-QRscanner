@@ -51,6 +51,10 @@
     "cardOpenDurationSec": 1.5,
     "coupleRiseDurationSec": 1.0,
     "celebrationDurationSec": 3.2,
+    "popperBurstDurationSec": 4.6,
+    "page2DelaySec": 20.0,
+    "page2OpenDurationSec": 1.25,
+    "page2WildlifeDurationSec": 10.0,
     "coupleRotateDegPerSec": 20.0
   },
   "colors": {

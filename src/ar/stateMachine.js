@@ -10,6 +10,9 @@ export const AR_STATES = {
   COUPLE_RISE: 'COUPLE_RISE',
   CELEBRATION: 'CELEBRATION',
   ROTATE_LOOP: 'ROTATE_LOOP',
+  PAGE2_OPEN: 'PAGE2_OPEN',
+  PAGE2_ACTIVE: 'PAGE2_ACTIVE',
+  PAGE2_SETTLED: 'PAGE2_SETTLED',
   LOST: 'LOST',
 };
 
@@ -20,11 +23,15 @@ const SEQUENCE_ORDER = [
   AR_STATES.COUPLE_RISE,
   AR_STATES.CELEBRATION,
   AR_STATES.ROTATE_LOOP,
+  AR_STATES.PAGE2_OPEN,
+  AR_STATES.PAGE2_ACTIVE,
+  AR_STATES.PAGE2_SETTLED,
 ];
 
 /**
  * Deterministic WebAR Experience State Machine.
- * Supports seamless pause/resume across LOST tracking intervals without resetting progress.
+ * Supports seamless pause/resume across LOST tracking intervals without resetting progress,
+ * plus automatic 20s Page 2 flip and 10s wildlife celebration lifecycle.
  */
 export class InvitationStateMachine {
   constructor(durations = {}, onStateChange = null) {
@@ -34,12 +41,16 @@ export class InvitationStateMachine {
       cardOpen: durations.cardOpenDurationSec ?? 1.5,
       coupleRise: durations.coupleRiseDurationSec ?? 1.0,
       celebration: durations.celebrationDurationSec ?? 3.2,
+      page2Delay: durations.page2DelaySec ?? 20.0,
+      page2Open: durations.page2OpenDurationSec ?? 1.25,
+      wildlifeDuration: durations.page2WildlifeDurationSec ?? 10.0,
     };
     this.onStateChange = onStateChange;
 
     this.state = AR_STATES.IDLE;
     this.activeSequenceState = AR_STATES.QR_FOUND;
     this.stateElapsed = 0;
+    this.page1OpenElapsed = 0;
     this.hasStartedExperience = false;
     this.celebrationTriggered = false;
     this.lostFade = 0; // 0 = fully visible, 1 = faded out
@@ -67,6 +78,7 @@ export class InvitationStateMachine {
   enterSurfaceScan() {
     this.hasStartedExperience = false;
     this.stateElapsed = 0;
+    this.page1OpenElapsed = 0;
     this.celebrationTriggered = false;
     this.lostFade = 0;
     this.coupleSpinAngleRad = 0;
@@ -90,6 +102,7 @@ export class InvitationStateMachine {
     if (!this.hasStartedExperience) {
       this.hasStartedExperience = true;
       this.stateElapsed = 0;
+      this.page1OpenElapsed = 0;
       this.celebrationTriggered = false;
       this.lostFade = 0;
       this.coupleSpinAngleRad = 0;
@@ -113,15 +126,26 @@ export class InvitationStateMachine {
   replay() {
     if (!this.hasStartedExperience) return;
     this.stateElapsed = 0;
+    this.page1OpenElapsed = 0;
     this.celebrationTriggered = false;
     this.coupleSpinAngleRad = 0;
     this.activeSequenceState = AR_STATES.CARD_GROW;
     this.setState(AR_STATES.CARD_GROW);
   }
 
+  jumpToPage2() {
+    this.hasStartedExperience = true;
+    this.stateElapsed = 0;
+    this.page1OpenElapsed = this.durations.page2Delay;
+    this.celebrationTriggered = true;
+    this.lostFade = 0;
+    this.setState(AR_STATES.PAGE2_OPEN);
+  }
+
   resetToScanning() {
     this.hasStartedExperience = false;
     this.stateElapsed = 0;
+    this.page1OpenElapsed = 0;
     this.celebrationTriggered = false;
     this.lostFade = 0;
     this.coupleSpinAngleRad = 0;
@@ -172,6 +196,7 @@ export class InvitationStateMachine {
         break;
 
       case AR_STATES.COUPLE_RISE:
+        this.page1OpenElapsed += dt;
         if (this.stateElapsed >= this.durations.coupleRise) {
           this.stateElapsed = 0;
           this.celebrationTriggered = true;
@@ -180,6 +205,7 @@ export class InvitationStateMachine {
         break;
 
       case AR_STATES.CELEBRATION:
+        this.page1OpenElapsed += dt;
         if (this.stateElapsed >= this.durations.celebration) {
           this.stateElapsed = 0;
           this.setState(AR_STATES.ROTATE_LOOP);
@@ -187,7 +213,26 @@ export class InvitationStateMachine {
         break;
 
       case AR_STATES.ROTATE_LOOP:
+        this.page1OpenElapsed += dt;
         this.coupleSpinAngleRad += (rotateDegPerSec * Math.PI / 180.0) * dt;
+        if (this.page1OpenElapsed >= this.durations.page2Delay) {
+          this.stateElapsed = 0;
+          this.setState(AR_STATES.PAGE2_OPEN);
+        }
+        break;
+
+      case AR_STATES.PAGE2_OPEN:
+        if (this.stateElapsed >= this.durations.page2Open) {
+          this.stateElapsed = 0;
+          this.setState(AR_STATES.PAGE2_ACTIVE);
+        }
+        break;
+
+      case AR_STATES.PAGE2_ACTIVE:
+        if (this.stateElapsed >= this.durations.wildlifeDuration) {
+          this.stateElapsed = 0;
+          this.setState(AR_STATES.PAGE2_SETTLED);
+        }
         break;
 
       default:
@@ -216,6 +261,18 @@ export class InvitationStateMachine {
       seqIdx > 4 ? 1 :
       seqIdx === 4 ? Math.min(1, this.stateElapsed / this.durations.celebration) : 0;
 
+    const page2FlipProgress =
+      seqIdx > 6 ? 1 :
+      seqIdx === 6 ? Math.min(1, this.stateElapsed / this.durations.page2Open) : 0;
+
+    const wildlifeElapsedSec =
+      seqIdx === 7 ? this.stateElapsed :
+      seqIdx > 7 ? this.durations.wildlifeDuration : 0;
+
+    const page1CoupleOpacity =
+      seqIdx < 6 ? 1.0 :
+      seqIdx === 6 ? Math.max(0, 1.0 - page2FlipProgress * 1.6) : 0.0;
+
     return {
       state: this.state,
       activeSequenceState: this.activeSequenceState,
@@ -228,6 +285,11 @@ export class InvitationStateMachine {
       openProgress,
       riseProgress,
       celebrationProgress,
+      page2FlipProgress,
+      wildlifeElapsedSec,
+      wildlifeDurationSec: this.durations.wildlifeDuration,
+      isPage2: seqIdx >= 6,
+      page1CoupleOpacity,
       isCelebrating: this.activeSequenceState === AR_STATES.CELEBRATION && this.state !== AR_STATES.LOST,
       isRotatingLoop: this.activeSequenceState === AR_STATES.ROTATE_LOOP,
       coupleSpinAngleRad: this.coupleSpinAngleRad,
