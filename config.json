@@ -1,0 +1,87 @@
+{
+  "couple": {
+    "groomName": "Aarav",
+    "brideName": "Meera",
+    "monogram": "A & M",
+    "blessing": "॥ श्री गणेशाय नमः ॥",
+    "subtitle": "Together with their families",
+    "invitationLine": "Request the honour of your presence at the wedding celebration of"
+  },
+  "event": {
+    "date": "Saturday, 12 December 2026",
+    "time": "6:30 PM Onwards • Baraat & Pheras",
+    "venue": "The Royal Rajwada Palace",
+    "city": "Udaipur, Rajasthan",
+    "rsvpNote": "With Love & Warm Regards"
+  },
+  "qr": {
+    "expectedUrl": "auto",
+    "validationMode": "origin-path",
+    "physicalWidthMeters": 0.05,
+    "cardWidthMeters": 0.105,
+    "cardHeightMeters": 0.148,
+    "floatHeightMeters": 0.008,
+    "bobAmplitudeMeters": 0.0014,
+    "bobFrequencyHz": 0.65
+  },
+  "tracking": {
+    "mode": "qr",
+    "persistentWorldAnchor": true,
+    "requireSurfaceTap": true,
+    "useOpenCV": false,
+    "cameraFovDeg": 62,
+    "detectionFps": 24,
+    "detectionMaxDimension": 460,
+    "roiSizePx": 260,
+    "lostTimeoutMs": 2200,
+    "useGyroDropoutSmoothing": true,
+    "oneEuro": {
+      "minCutoff": 1.0,
+      "beta": 18.0,
+      "dCutoff": 1.0
+    },
+    "rotationSlerpAlpha": 0.28,
+    "mindar": {
+      "enabled": false,
+      "targetSrc": "./targets/wedding-card.mind"
+    }
+  },
+  "animations": {
+    "cardGrowDurationSec": 1.2,
+    "cardOpenDurationSec": 1.5,
+    "coupleRiseDurationSec": 1.0,
+    "celebrationDurationSec": 3.2,
+    "popperBurstDurationSec": 4.6,
+    "page2DelaySec": 20.0,
+    "page2OpenDurationSec": 1.25,
+    "page2WildlifeDurationSec": 10.0,
+    "coupleRotateDegPerSec": 20.0
+  },
+  "colors": {
+    "maroon": "#6E0E24",
+    "deepMaroon": "#3E0614",
+    "gold": "#E5B84B",
+    "brightGold": "#FFD97D",
+    "ivory": "#FDF6E3",
+    "saffron": "#F48C06",
+    "turquoise": "#14B8A6",
+    "blueGlow": "#38BDF8"
+  },
+  "models": {
+    "coupleDisplayMode": "cutout",
+    "coupleCutout": "./textures/couple-cutout.webp",
+    "cutoutWidthMeters": 0.095,
+    "cutoutSpinMode": "sway",
+    "groom": "./models/groom.glb",
+    "bride": "./models/bride.glb",
+    "popper": "./models/popper.glb",
+    "dracoDecoderPath": "./draco/"
+  },
+  "ui": {
+    "enableAudio": true,
+    "enablePinchZoom": true,
+    "pinchMinScale": 0.45,
+    "pinchMaxScale": 2.4,
+    "allowDemoFallbackButton": true
+  }
+}
