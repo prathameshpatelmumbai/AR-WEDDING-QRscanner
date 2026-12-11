@@ -27,6 +27,7 @@
   "tracking": {
     "mode": "qr",
     "persistentWorldAnchor": true,
+    "requireSurfaceTap": true,
     "useOpenCV": false,
     "cameraFovDeg": 62,
     "detectionFps": 24,

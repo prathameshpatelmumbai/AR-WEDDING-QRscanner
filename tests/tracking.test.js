@@ -11,6 +11,8 @@ import {
 } from '../src/ar/poseEstimator.js';
 import { PoseSmoother } from '../src/ar/oneEuroFilter.js';
 import { AR_STATES, InvitationStateMachine } from '../src/ar/stateMachine.js';
+import { SurfaceDetector, computeHorizontalSurfacePose } from '../src/ar/surfaceDetector.js';
+import { PinchZoomController } from '../src/ui/pinchZoom.js';
 
 /**
  * Helper: project 4 QR object corners using a ground-truth Three.js camera pose
@@ -306,5 +308,92 @@ describe('Persistent World-Space QR Anchor & Frustum Visibility', () => {
     const ndcBack = anchor.position.clone().project(cam);
     expect(Math.abs(ndcBack.x)).toBeLessThan(1e-5);
     expect(Math.abs(ndcBack.y)).toBeLessThan(1e-5);
+  });
+});
+
+describe('Flat Surface Reticle, Tap Placement & 2-Finger Circular Rotation', () => {
+  it('transitions SCANNING -> SURFACE_SCAN -> SURFACE_READY -> CARD_GROW on single confirmation', () => {
+    const sm = new InvitationStateMachine();
+    sm.onCameraReady();
+    sm.startScanning();
+    sm.enterSurfaceScan();
+    expect(sm.state).toBe(AR_STATES.SURFACE_SCAN);
+    expect(sm.getSnapshot().isSurfacePhase).toBe(true);
+    expect(sm.getSnapshot().isVisible).toBe(false);
+
+    sm.setSurfaceLocked(true);
+    expect(sm.state).toBe(AR_STATES.SURFACE_READY);
+    expect(sm.getSnapshot().isSurfaceReady).toBe(true);
+
+    sm.confirmSurfacePlacement();
+    expect(sm.state).toBe(AR_STATES.QR_FOUND);
+    expect(sm.getSnapshot().isVisible).toBe(true);
+    sm.update(0.1);
+    sm.update(0.1);
+    expect(sm.state).toBe(AR_STATES.CARD_GROW);
+  });
+
+  it('computes singularity-free horizontal plane pose from 45 deg down to 90 deg top-down', () => {
+    // Tilted 45 deg down looking ahead along -Z
+    const q45 = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 4, 0, 0, 'YXZ'));
+    const p45 = computeHorizontalSurfacePose(q45, 0.36, true);
+    expect(p45.downDot).toBeCloseTo(Math.SQRT1_2, 3);
+    const localUp45 = new THREE.Vector3(0, 0, 1).applyQuaternion(p45.quaternion);
+    expect(localUp45.y).toBeCloseTo(1.0, 4); // perpendicular +Z aligns straight world UP
+
+    // Looking straight 90 deg top-down at table/book/glass
+    const q90 = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0, 'YXZ'));
+    const p90 = computeHorizontalSurfacePose(q90, 0.36, true);
+    expect(p90.downDot).toBeCloseTo(1.0, 4);
+    const localUp90 = new THREE.Vector3(0, 0, 1).applyQuaternion(p90.quaternion);
+    expect(localUp90.y).toBeCloseTo(1.0, 4);
+
+    // Non-gyro fallback centers on view ray with tilted tabletop angle
+    const qId = new THREE.Quaternion();
+    const pNoGyro = computeHorizontalSurfacePose(qId, 0.36, false);
+    expect(pNoGyro.position.x).toBeCloseTo(0, 4);
+    expect(pNoGyro.position.y).toBeCloseTo(0, 4);
+    expect(pNoGyro.position.z).toBeCloseTo(-0.36, 4);
+  });
+
+  it('locks automatically on steady downward surface and rejects upward tilt', () => {
+    const det = new SurfaceDetector();
+    const qUp = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.6, 0, 0, 'YXZ'));
+    const bad = det.analyze(null, { cameraWorldQuat: qUp, hasGyro: true, downDot: -0.5 }, 100);
+    expect(bad.ready).toBe(false);
+    expect(bad.reason).toBe('tilt');
+
+    det.reset();
+    const qDown = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.75, 0, 0, 'YXZ'));
+    let res = null;
+    for (let t = 100; t <= 900; t += 70) {
+      res = det.analyze(null, { cameraWorldQuat: qDown, hasGyro: true, downDot: 0.68 }, t);
+    }
+    expect(res.ready).toBe(true);
+    expect(res.reason).toBe('ready');
+  });
+
+  it('supports simultaneous 2-finger pinch resize and circular rotation across -PI/+PI seam', () => {
+    const origDoc = globalThis.document;
+    globalThis.document = {
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    try {
+      const ctrl = new PinchZoomController(null, { minScale: 0.45, maxScale: 2.4, rotationSensitivity: 1.0 });
+      // Fingers rotating clockwise across PI -> -PI boundary (170 deg -> -170 deg = +20 deg CW)
+      const a1 = (170 * Math.PI) / 180;
+      const a2 = (-170 * Math.PI) / 180;
+      ctrl.applyTouchDelta(
+        [{ clientX: 0, clientY: 0 }, { clientX: Math.cos(a1) * 100, clientY: Math.sin(a1) * 100 }],
+        [{ clientX: 0, clientY: 0 }, { clientX: Math.cos(a2) * 150, clientY: Math.sin(a2) * 150 }]
+      );
+      expect(ctrl.scale).toBeCloseTo(1.5, 2);
+      // Clockwise screen (+20 deg dAngle) turns Three.js tabletop model clockwise (-20 deg around +Z)
+      expect(THREE.MathUtils.radToDeg(ctrl.rotationRad)).toBeCloseTo(-20.0, 1);
+      ctrl.dispose();
+    } finally {
+      globalThis.document = origDoc;
+    }
   });
 });

@@ -68,10 +68,14 @@ export class WeddingARScene {
     this._shadowGeo = shadowGeo;
     this._shadowMat = shadowMat;
 
-    // Pinch-to-zoom wrapper (bounded +/-20%, strictly anchored to QR)
+    // Pinch-to-zoom & 2-finger circular rotation wrapper (anchored to QR / flat surface)
     this.pinchGroup = new THREE.Group();
     this.qrAnchorGroup.add(this.pinchGroup);
     this.pinchScale = 1.0;
+    this.userRotationRad = 0;
+
+    // 2D/3D Surface Borderline Reticle shown after QR scan while locking a flat surface
+    this._setupSurfaceReticle();
 
     // Floating stage (~2.4cm above QR + sine bob)
     this.floatGroup = new THREE.Group();
@@ -195,6 +199,124 @@ export class WeddingARScene {
     }
   }
 
+  _setupSurfaceReticle() {
+    this.surfaceReticleGroup = new THREE.Group();
+    this.surfaceReticleGroup.name = 'SurfaceReticleGroup';
+    this.surfaceReticleGroup.visible = false;
+    this.scene.add(this.surfaceReticleGroup);
+
+    // High-contrast 2D square borderline texture with dark halo + sharp corners (visible on glass, wood, bed, paper)
+    const size = 512;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+
+    ctx.clearRect(0, 0, size, size);
+    const pad = 34;
+    const span = size - pad * 2;
+    const cornerLen = 96;
+
+    // Outer contrast shadow halo for readability on light/glass surfaces
+    ctx.strokeStyle = 'rgba(12, 4, 8, 0.72)';
+    ctx.lineWidth = 22;
+    ctx.strokeRect(pad, pad, span, span);
+
+    // Thin dashed outer square borderline
+    ctx.save();
+    ctx.setLineDash([20, 14]);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(pad, pad, span, span);
+    ctx.restore();
+
+    // Bold glowing corner L-brackets
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 14;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const corners = [
+      [pad, pad, 1, 1],
+      [pad + span, pad, -1, 1],
+      [pad + span, pad + span, -1, -1],
+      [pad, pad + span, 1, -1],
+    ];
+    for (const [cx, cy, sx, sy] of corners) {
+      ctx.beginPath();
+      ctx.moveTo(cx + sx * cornerLen, cy);
+      ctx.lineTo(cx, cy);
+      ctx.lineTo(cx, cy + sy * cornerLen);
+      ctx.stroke();
+    }
+
+    // Subtle inner center target ring & dot
+    ctx.beginPath();
+    ctx.arc(size * 0.5, size * 0.5, 22, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(size * 0.5, size * 0.5, 7, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+
+    this._reticleTex = new THREE.CanvasTexture(canvas);
+    this._reticleTex.colorSpace = THREE.SRGBColorSpace;
+
+    this._reticleGeo = new THREE.PlaneGeometry(0.135, 0.135);
+    this._reticleMat = new THREE.MeshBasicMaterial({
+      map: this._reticleTex,
+      color: new THREE.Color('#ffd97d'),
+      transparent: true,
+      opacity: 0.94,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this._reticleMesh = new THREE.Mesh(this._reticleGeo, this._reticleMat);
+    this._reticleMesh.position.z = 0.002;
+    this.surfaceReticleGroup.add(this._reticleMesh);
+
+    // Sweeping laser scan bar inside the square while searching for flat surface lock
+    this._reticleSweepGeo = new THREE.PlaneGeometry(0.11, 0.0035);
+    this._reticleSweepMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#38bdf8'),
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this._reticleSweepMesh = new THREE.Mesh(this._reticleSweepGeo, this._reticleSweepMat);
+    this._reticleSweepMesh.position.z = 0.003;
+    this.surfaceReticleGroup.add(this._reticleSweepMesh);
+
+    this._reticleReady = false;
+  }
+
+  setSurfaceReticle({ visible, position = null, quaternion = null, ready = false, confidence = 0 } = {}) {
+    this.surfaceReticleGroup.visible = Boolean(visible);
+    if (!visible) return;
+
+    if (position) this.surfaceReticleGroup.position.copy(position);
+    if (quaternion) this.surfaceReticleGroup.quaternion.copy(quaternion);
+    this._reticleReady = Boolean(ready);
+
+    if (ready) {
+      this._reticleMat.color.set('#38f9d7'); // bright turquoise lock
+      this._reticleMat.opacity = 0.98;
+      this._reticleSweepMesh.visible = false;
+    } else {
+      this._reticleMat.color.set('#ffd97d'); // warm scanning gold
+      this._reticleMat.opacity = 0.65 + 0.3 * Math.min(1, confidence);
+      this._reticleSweepMesh.visible = true;
+    }
+  }
+
+  setUserRotationRad(rad) {
+    this.userRotationRad = Number.isFinite(rad) ? rad : 0;
+    this.pinchGroup.rotation.z = this.userRotationRad;
+  }
+
   resize(width, height, fovDeg = null, aspect = null) {
     const w = Math.max(1, Math.floor(width));
     const h = Math.max(1, Math.floor(height));
@@ -227,6 +349,9 @@ export class WeddingARScene {
     this.camera.quaternion.identity();
     this.camera.updateMatrixWorld();
     this.qrAnchorGroup.visible = false;
+    this.surfaceReticleGroup.visible = false;
+    this.userRotationRad = 0;
+    this.pinchGroup.rotation.z = 0;
     this.celebration.reset();
     this.renderer.render(this.scene, this.camera);
   }
@@ -262,8 +387,18 @@ export class WeddingARScene {
   update(dtSec, timeSec, snapshot) {
     this._adaptPerformance(dtSec);
 
+    if (this.surfaceReticleGroup.visible) {
+      if (this._reticleReady) {
+        const pulse = 1.0 + 0.025 * Math.sin(timeSec * 4.2);
+        this.surfaceReticleGroup.scale.setScalar(pulse);
+      } else {
+        this.surfaceReticleGroup.scale.setScalar(1.0);
+        this._reticleSweepMesh.position.y = Math.sin(timeSec * 3.4) * 0.052;
+      }
+    }
+
     if (!snapshot.isVisible) {
-      if (this.qrAnchorGroup.visible) {
+      if (this.qrAnchorGroup.visible || this.surfaceReticleGroup.visible) {
         this.qrAnchorGroup.visible = false;
         this.renderer.render(this.scene, this.camera);
       }
@@ -366,6 +501,11 @@ export class WeddingARScene {
     this.card.dispose();
     this.coupleCutoutGeo?.dispose();
     this.coupleCutoutMat?.dispose();
+    this._reticleTex?.dispose();
+    this._reticleGeo?.dispose();
+    this._reticleMat?.dispose();
+    this._reticleSweepGeo?.dispose();
+    this._reticleSweepMat?.dispose();
     this.celebration.dispose();
     this._shadowGeo.dispose();
     this._shadowMat.dispose();

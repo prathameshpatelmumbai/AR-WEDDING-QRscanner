@@ -11,6 +11,7 @@ import { PoseSmoother } from './ar/oneEuroFilter.js';
 import { loadOpenCVAsync } from './ar/opencvLoader.js';
 import { WorldOrientationTracker } from './ar/gyroTracker.js';
 import { VisualMotionTracker } from './ar/visualMotionTracker.js';
+import { SurfaceDetector, computeHorizontalSurfacePose } from './ar/surfaceDetector.js';
 import { AssetPreloader } from './ar/modelLoader.js';
 import { AudioManager } from './ar/audioManager.js';
 import { WeddingARScene } from './ar/arScene.js';
@@ -49,6 +50,12 @@ class WeddingWebARApp {
     this.btnStartEl = document.getElementById('btn-start-ar');
     this.scanOverlayEl = document.getElementById('scan-overlay');
     this.lostOverlayEl = document.getElementById('lost-overlay');
+    this.surfaceOverlayEl = document.getElementById('surface-overlay');
+    this.surfaceHudCardEl = document.getElementById('surface-hud-card');
+    this.surfaceInstructionEl = document.getElementById('surface-instruction');
+    this.surfaceProgressTrackEl = document.getElementById('surface-progress-track');
+    this.surfaceProgressFillEl = document.getElementById('surface-progress-fill');
+    this.surfaceTapPillEl = document.getElementById('surface-tap-pill');
     this.toastBannerEl = document.getElementById('toast-banner');
     this.preloadWrapEl = document.getElementById('preload-bar-wrap');
     this.preloadFillEl = document.getElementById('preload-fill');
@@ -70,9 +77,14 @@ class WeddingWebARApp {
     this.audio = new AudioManager(config.ui?.enableAudio ?? true);
     this.gyro = new WorldOrientationTracker();
     this.visualTracker = new VisualMotionTracker();
+    this.surfaceDetector = new SurfaceDetector();
 
     this.worldAnchor = null;
     this.anchorLocked = false;
+    this.qrScannedForSurface = false;
+    this.scannedSurfaceDistance = 0.36;
+    this.pendingSurfacePose = null;
+    this._tapStart = null;
     this.spawnSettleWindowMs = 350;
     this._camWorldQuat = new THREE.Quaternion();
     this._gyroAlignQuat = new THREE.Quaternion();
@@ -163,13 +175,27 @@ class WeddingWebARApp {
         minScale: this.config.ui?.pinchMinScale ?? 0.45,
         maxScale: this.config.ui?.pinchMaxScale ?? 2.4,
         shouldIgnoreEvent: () => !this.permScreenEl.classList.contains('hidden'),
-        onScaleChange: (scale) => {
+        onTransformChange: ({ scale, rotationRad }) => {
           this.arScene.setPinchScale(scale);
-          this.zoomChipEl.textContent = `Size ${scale.toFixed(2)}× ↺`;
+          this.arScene.setUserRotationRad(rotationRad);
+
+          const rawDeg = Math.round(((rotationRad * 180) / Math.PI) % 360);
+          const normDeg = ((rawDeg + 540) % 360) - 180;
+          const hasScale = Math.abs(scale - 1.0) >= 0.03;
+          const hasRot = Math.abs(normDeg) >= 2;
+
+          if (hasScale && hasRot) {
+            this.zoomChipEl.textContent = `Size ${scale.toFixed(2)}× • ${normDeg}° ↺`;
+          } else if (hasRot) {
+            this.zoomChipEl.textContent = `Rotate ${normDeg}° ↺`;
+          } else {
+            this.zoomChipEl.textContent = `Size ${scale.toFixed(2)}× ↺`;
+          }
+
           this.zoomChipEl.classList.remove('hidden');
           clearTimeout(this.zoomTimer);
           this.zoomTimer = setTimeout(() => {
-            if (Math.abs(scale - 1.0) < 0.03) {
+            if (Math.abs(scale - 1.0) < 0.03 && Math.abs(normDeg) < 2) {
               this.zoomChipEl.classList.add('hidden');
             }
           }, 2400);
@@ -179,6 +205,8 @@ class WeddingWebARApp {
         this.pinchCtrl?.reset();
       });
     }
+
+    this._setupSurfaceTapListener();
 
     const updateOrientationWarn = () => {
       const isLandscape = window.innerWidth > window.innerHeight && window.innerHeight < 560;
@@ -527,6 +555,20 @@ class WeddingWebARApp {
     this.smoother.update(now, pose.position, pose.quaternion);
 
     const usePersistentWorldAnchor = this.config.tracking?.persistentWorldAnchor !== false;
+    const requireSurfaceTap = this.config.tracking?.requireSurfaceTap !== false;
+
+    if (usePersistentWorldAnchor && requireSurfaceTap) {
+      this.scannedSurfaceDistance = THREE.MathUtils.clamp(pose.position.length(), 0.28, 0.58);
+      if (!this.qrScannedForSurface && !this.stateMachine.hasStartedExperience) {
+        this.qrScannedForSurface = true;
+        this.trackedRoi = null;
+        this.surfaceDetector.reset();
+        this.stateMachine.enterSurfaceScan();
+        this.showToast('QR verified! Aim at any flat surface', 2600);
+      }
+      return;
+    }
+
     if (usePersistentWorldAnchor) {
       const anchoredWithGyro = this.gyro.hasReading;
       if (anchoredWithGyro) {
@@ -565,9 +607,159 @@ class WeddingWebARApp {
     this.stateMachine.onTargetFound();
   }
 
+  _setupSurfaceTapListener() {
+    this._activePointers = new Set();
+
+    this._onPointerDown = (e) => {
+      this._activePointers.add(e.pointerId);
+      if (this._activePointers.size > 1 || this.pinchCtrl?.isTwoFingerActive()) {
+        // Cancel pending single-tap whenever a 2nd finger touches down
+        this._tapStart = null;
+        return;
+      }
+      if (!this.stateMachine.getSnapshot().isSurfacePhase) return;
+      if (e.isPrimary === false) return;
+      if (e.target.closest('button, a, .modal-backdrop')) return;
+      this._tapStart = {
+        x: e.clientX,
+        y: e.clientY,
+        time: performance.now(),
+        pointerId: e.pointerId,
+      };
+    };
+
+    this._onPointerUp = (e) => {
+      this._activePointers.delete(e.pointerId);
+      const start = this._tapStart;
+      this._tapStart = null;
+      if (!this.stateMachine.getSnapshot().isSurfacePhase) return;
+      if (this._activePointers.size > 0 || this.pinchCtrl?.isTwoFingerActive()) return;
+      if (e.target.closest('button, a, .modal-backdrop')) return;
+      if (!start || start.pointerId !== e.pointerId) return;
+
+      const moved = Math.hypot(e.clientX - start.x, e.clientY - start.y);
+      const elapsed = performance.now() - start.time;
+      if (moved > 20 || elapsed > 700) return;
+
+      if (this.stateMachine.state === AR_STATES.SURFACE_READY) {
+        this.confirmSurfacePlacement();
+      } else if (this.stateMachine.state === AR_STATES.SURFACE_SCAN) {
+        this.showToast('Hold steady a moment — scanning flat surface…', 1800);
+      }
+    };
+
+    this._onPointerCancel = (e) => {
+      this._activePointers.delete(e.pointerId);
+      this._tapStart = null;
+    };
+
+    document.addEventListener('pointerdown', this._onPointerDown, { passive: true });
+    document.addEventListener('pointerup', this._onPointerUp, { passive: true });
+    document.addEventListener('pointercancel', this._onPointerCancel, { passive: true });
+  }
+
+  confirmSurfacePlacement() {
+    if (this.stateMachine.hasStartedExperience) return false;
+    if (!this.pendingSurfacePose) {
+      const pose = computeHorizontalSurfacePose(
+        this._camWorldQuat,
+        this.scannedSurfaceDistance,
+        this.gyro.hasReading
+      );
+      this.pendingSurfacePose = {
+        position: pose.position,
+        quaternion: pose.quaternion,
+        anchoredWithGyro: this.gyro.hasReading,
+      };
+    }
+
+    const now = performance.now();
+    this.worldAnchor = {
+      position: this.pendingSurfacePose.position.clone(),
+      quaternion: this.pendingSurfacePose.quaternion.clone(),
+      anchoredWithGyro: this.pendingSurfacePose.anchoredWithGyro,
+      spawnTimeMs: now,
+    };
+    this.anchorLocked = true;
+    this.arScene.setSurfaceReticle({ visible: false });
+    this.arScene.setCameraWorldQuaternion(this._camWorldQuat);
+    this.arScene.applyAnchorPose(this.worldAnchor.position, this.worldAnchor.quaternion);
+    this.audio.unlock();
+    this.stateMachine.confirmSurfacePlacement();
+    return true;
+  }
+
+  _updateSurfaceHud(surf) {
+    if (!this.surfaceInstructionEl || !this.surfaceProgressFillEl) return;
+    const pct = Math.round(Math.max(0, Math.min(1, surf.confidence)) * 100);
+    this.surfaceProgressFillEl.style.width = `${pct}%`;
+
+    const msgMap = {
+      dark: 'More light needed to detect flat surface',
+      tilt: 'Tilt phone down toward any flat surface',
+      moving: 'Hold steady over table, bed, glass or book…',
+      scanning: 'Identifying flat surface…',
+      ready: 'Flat surface locked!',
+    };
+    this.surfaceInstructionEl.textContent = msgMap[surf.reason] || msgMap.scanning;
+    this.surfaceHudCardEl?.classList.toggle('locked', surf.ready);
+    this.surfaceTapPillEl?.classList.toggle('hidden', !surf.ready);
+  }
+
+  _updateSurfaceDetectionLoop(now) {
+    if (this.gyro.hasReading) {
+      this.gyro.getCameraQuaternion(this._camWorldQuat);
+      this._hasGyroAlign = true;
+      this._gyroAlignQuat.identity();
+    } else {
+      this.visualTracker.updateFromVideo(
+        this.videoEl,
+        this.config.tracking?.cameraFovDeg ?? 62,
+        now
+      );
+      this._camWorldQuat.copy(this.visualTracker.quat);
+      this._hasGyroAlign = false;
+    }
+
+    this.arScene.setCameraWorldQuaternion(this._camWorldQuat);
+
+    const surfacePose = computeHorizontalSurfacePose(
+      this._camWorldQuat,
+      this.scannedSurfaceDistance,
+      this.gyro.hasReading
+    );
+    const surf = this.surfaceDetector.analyze(
+      this.isDemoMode ? null : this.videoEl,
+      {
+        cameraWorldQuat: this._camWorldQuat,
+        hasGyro: this.gyro.hasReading,
+        downDot: surfacePose.downDot,
+      },
+      now
+    );
+
+    this.pendingSurfacePose = {
+      position: surfacePose.position,
+      quaternion: surfacePose.quaternion,
+      anchoredWithGyro: this.gyro.hasReading,
+    };
+
+    this.arScene.setSurfaceReticle({
+      visible: true,
+      position: surfacePose.position,
+      quaternion: surfacePose.quaternion,
+      ready: surf.ready,
+      confidence: surf.confidence,
+    });
+    this.stateMachine.setSurfaceLocked(surf.ready);
+    this._updateSurfaceHud(surf);
+  }
+
   rescanTarget() {
     this.worldAnchor = null;
     this.anchorLocked = false;
+    this.qrScannedForSurface = false;
+    this.pendingSurfacePose = null;
     this._hasGyroAlign = false;
     this._gyroAlignQuat.identity();
     this.trackedRoi = null;
@@ -576,6 +768,8 @@ class WeddingWebARApp {
     this.lastValidQrMs = 0;
     this.smoother.reset();
     this.visualTracker.reset();
+    this.surfaceDetector.reset();
+    this.pinchCtrl?.reset();
     this.arScene.resetAnchor();
     this.stateMachine.resetToScanning();
   }
@@ -724,48 +918,52 @@ class WeddingWebARApp {
     const usePersistentWorldAnchor = this.config.tracking?.persistentWorldAnchor !== false;
 
     if (usePersistentWorldAnchor) {
-      // Lock world anchor permanently after initial 350ms settle window -> no QR needed ever again!
-      if (this.worldAnchor && !this.anchorLocked && now - this.worldAnchor.spawnTimeMs >= this.spawnSettleWindowMs) {
-        this.anchorLocked = true;
-      }
-
-      if (!this.anchorLocked) {
-        this._dispatchQRFrame(now);
-      }
-
-      if (this.worldAnchor) {
-        if (this.gyro.hasReading) {
-          this.gyro.getCameraQuaternion(this._camWorldQuat);
-          // If gyro started after pre-gyro spawn, align gyro to current visual frame without moving worldAnchor
-          if (!this._hasGyroAlign) {
-            this._gyroAlignQuat
-              .copy(this.visualTracker.quat)
-              .multiply(this._camWorldQuat.clone().invert());
-            this._hasGyroAlign = true;
-          }
-          if (!this.worldAnchor.anchoredWithGyro) {
-            this._camWorldQuat.premultiply(this._gyroAlignQuat).normalize();
-          }
-        } else {
-          // Fallback visual rotation tracking if phone lacks gyro or iOS motion permission was denied
-          this.visualTracker.updateFromVideo(
-            this.videoEl,
-            this.config.tracking?.cameraFovDeg ?? 62,
-            now
-          );
-          this._camWorldQuat.copy(this.visualTracker.quat);
+      if (!this.worldAnchor && this.qrScannedForSurface) {
+        this._updateSurfaceDetectionLoop(now);
+      } else {
+        // Lock world anchor permanently after initial 350ms settle window -> no QR needed ever again!
+        if (this.worldAnchor && !this.anchorLocked && now - this.worldAnchor.spawnTimeMs >= this.spawnSettleWindowMs) {
+          this.anchorLocked = true;
         }
 
-        this.arScene.setCameraWorldQuaternion(this._camWorldQuat);
-        this.arScene.applyAnchorPose(this.worldAnchor.position, this.worldAnchor.quaternion);
-      } else {
-        // Pre-spawn: keep visual tracker synced to baseline
-        if (!this.gyro.hasReading) {
-          this.visualTracker.updateFromVideo(
-            this.videoEl,
-            this.config.tracking?.cameraFovDeg ?? 62,
-            now
-          );
+        if (!this.anchorLocked) {
+          this._dispatchQRFrame(now);
+        }
+
+        if (this.worldAnchor) {
+          if (this.gyro.hasReading) {
+            this.gyro.getCameraQuaternion(this._camWorldQuat);
+            // If gyro started after pre-gyro spawn, align gyro to current visual frame without moving worldAnchor
+            if (!this._hasGyroAlign) {
+              this._gyroAlignQuat
+                .copy(this.visualTracker.quat)
+                .multiply(this._camWorldQuat.clone().invert());
+              this._hasGyroAlign = true;
+            }
+            if (!this.worldAnchor.anchoredWithGyro) {
+              this._camWorldQuat.premultiply(this._gyroAlignQuat).normalize();
+            }
+          } else {
+            // Fallback visual rotation tracking if phone lacks gyro or iOS motion permission was denied
+            this.visualTracker.updateFromVideo(
+              this.videoEl,
+              this.config.tracking?.cameraFovDeg ?? 62,
+              now
+            );
+            this._camWorldQuat.copy(this.visualTracker.quat);
+          }
+
+          this.arScene.setCameraWorldQuaternion(this._camWorldQuat);
+          this.arScene.applyAnchorPose(this.worldAnchor.position, this.worldAnchor.quaternion);
+        } else {
+          // Pre-spawn: keep visual tracker synced to baseline
+          if (!this.gyro.hasReading) {
+            this.visualTracker.updateFromVideo(
+              this.videoEl,
+              this.config.tracking?.cameraFovDeg ?? 62,
+              now
+            );
+          }
         }
       }
     } else {
@@ -804,17 +1002,27 @@ class WeddingWebARApp {
   }
 
   _startDemoLoop() {
-    // Synthetic tilted table-top QR pose for headless/desktop preview verification (?demo=1)
+    const demoStep = this.params.get('step');
     const demoPos = new THREE.Vector3(0.02, -0.01, -0.34);
     const demoQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.76, 0.10, 0.0));
-    this.arScene.applyAnchorPose(demoPos, demoQuat);
+
+    if (demoStep === 'surface') {
+      this.qrScannedForSurface = true;
+      this.scannedSurfaceDistance = 0.36;
+      this.surfaceDetector.reset();
+      this.stateMachine.enterSurfaceScan();
+    } else {
+      this.arScene.applyAnchorPose(demoPos, demoQuat);
+    }
 
     const tick = (now) => {
       this.rafId = requestAnimationFrame(tick);
       const dtSec = Math.min((now - this.lastFrameMs) * 0.001, 0.1);
       this.lastFrameMs = now;
 
-      if (this.assetsReady && !this.stateMachine.hasStartedExperience) {
+      if (demoStep === 'surface' && !this.worldAnchor && this.qrScannedForSurface) {
+        this._updateSurfaceDetectionLoop(now);
+      } else if (demoStep !== 'surface' && this.assetsReady && !this.stateMachine.hasStartedExperience) {
         this.stateMachine.onTargetFound();
       }
 
@@ -830,13 +1038,22 @@ class WeddingWebARApp {
 
   _onStateChanged(nextState, prevState) {
     const isScanning = nextState === AR_STATES.SCANNING || nextState === AR_STATES.CAMERA_READY;
+    const isSurface =
+      nextState === AR_STATES.SURFACE_SCAN || nextState === AR_STATES.SURFACE_READY;
     const isLost = nextState === AR_STATES.LOST;
 
     this.scanOverlayEl.classList.toggle('hidden', !isScanning);
+    this.surfaceOverlayEl?.classList.toggle('hidden', !isSurface);
     this.lostOverlayEl.classList.toggle('hidden', !isLost);
-    this.brandPillEl.classList.toggle('locked', this.stateMachine.hasStartedExperience && !isLost);
+    this.brandPillEl.classList.toggle(
+      'locked',
+      (this.stateMachine.hasStartedExperience || nextState === AR_STATES.SURFACE_READY) && !isLost
+    );
     this.btnReplayEl.classList.toggle('hidden', !this.stateMachine.hasStartedExperience);
-    this.btnRescanEl?.classList.toggle('hidden', !this.stateMachine.hasStartedExperience || this.isDemoMode);
+    this.btnRescanEl?.classList.toggle(
+      'hidden',
+      (!this.stateMachine.hasStartedExperience && !isSurface) || this.isDemoMode
+    );
 
     if (nextState === AR_STATES.CARD_OPEN && prevState === AR_STATES.CARD_GROW) {
       this.audio.playCardOpenChime();
@@ -849,7 +1066,7 @@ class WeddingWebARApp {
 
     if (nextState === AR_STATES.ROTATE_LOOP && !this.hasShownPinchHint && !this.isDemoMode) {
       this.hasShownPinchHint = true;
-      this.showToast('Pinch with 2 fingers anytime to resize 3D scene', 3400);
+      this.showToast('Use 2 fingers to pinch-resize or circle-rotate', 3600);
     }
   }
 
@@ -867,6 +1084,9 @@ class WeddingWebARApp {
     if (this.vfcHandle && typeof this.videoEl?.cancelVideoFrameCallback === 'function') {
       this.videoEl.cancelVideoFrameCallback(this.vfcHandle);
     }
+    if (this._onPointerDown) document.removeEventListener('pointerdown', this._onPointerDown);
+    if (this._onPointerUp) document.removeEventListener('pointerup', this._onPointerUp);
+    if (this._onPointerCancel) document.removeEventListener('pointercancel', this._onPointerCancel);
     this.qrWorker?.terminate();
     this.camera.stop();
     this.gyro.dispose();

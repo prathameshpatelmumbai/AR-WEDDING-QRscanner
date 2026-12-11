@@ -69,6 +69,20 @@
           <p class="instruction-pill warning">Point at the QR again</p>
         </div>
 
+        <!-- Flat Surface Identification & Tap-to-Place HUD -->
+        <div id="surface-overlay" class="surface-overlay hidden">
+          <div class="surface-hud-card" id="surface-hud-card">
+            <div class="surface-status-row">
+              <span class="surface-dot" id="surface-dot"></span>
+              <span id="surface-instruction">Point at a flat surface (table, bed, glass, book)…</span>
+            </div>
+            <div class="surface-progress-track" id="surface-progress-track">
+              <div class="surface-progress-fill" id="surface-progress-fill"></div>
+            </div>
+          </div>
+          <div id="surface-tap-pill" class="surface-tap-pill hidden">Tap once anywhere to place invitation</div>
+        </div>
+
         <!-- Toast / Low-light Banner -->
         <div id="toast-banner" class="toast-banner hidden"></div>
 
@@ -116,7 +130,7 @@
             <p class="blessing-text" id="welcome-blessing">॥ श्री गणेशाय नमः ॥</p>
             <h1 class="couple-title" id="welcome-names">Aarav &amp; Meera</h1>
             <p class="welcome-sub">
-              Point your phone camera at the wedding invitation QR code to reveal a 3D celebration.
+              Scan the wedding QR code, aim at any flat surface, and tap once to reveal the 3D celebration.
             </p>
             <div id="permission-error" class="error-box hidden"></div>
             <button id="btn-start-ar" class="primary-btn">Open Camera &amp; Scan QR</button>

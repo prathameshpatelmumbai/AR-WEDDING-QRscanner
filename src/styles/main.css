@@ -256,6 +256,99 @@ body {
   color: #fef08a;
 }
 
+/* Surface Detection HUD */
+.surface-overlay {
+  position: absolute;
+  inset: auto 16px calc(82px + env(safe-area-inset-bottom)) 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.surface-hud-card {
+  width: min(90vw, 340px);
+  padding: 11px 16px;
+  border-radius: 16px;
+  background: rgba(20, 4, 10, 0.84);
+  border: 1px solid rgba(255, 217, 125, 0.52);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.surface-hud-card.locked {
+  border-color: rgba(56, 249, 215, 0.85);
+  box-shadow: 0 8px 28px rgba(56, 189, 248, 0.28);
+}
+
+.surface-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 0.88rem;
+  font-weight: 500;
+  color: var(--ivory);
+  text-align: center;
+}
+
+.surface-dot {
+  width: 9px;
+  height: 9px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--bright-gold);
+  box-shadow: 0 0 8px var(--bright-gold);
+}
+
+.surface-hud-card.locked .surface-dot {
+  background: #38f9d7;
+  box-shadow: 0 0 12px #38f9d7;
+}
+
+.surface-progress-track {
+  margin-top: 8px;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.surface-progress-fill {
+  width: 0%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--gold), #38f9d7);
+  transition: width 0.08s linear;
+}
+
+.surface-tap-pill {
+  padding: 10px 20px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.92), rgba(20, 184, 166, 0.94));
+  color: #06141a;
+  font-size: 0.92rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  box-shadow: 0 8px 26px rgba(20, 184, 166, 0.42);
+  animation: tapPulse 1.5s ease-in-out infinite;
+}
+
+@keyframes tapPulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.04);
+  }
+}
+
 .lost-overlay {
   position: absolute;
   top: 78px;
@@ -286,7 +379,7 @@ body {
 .preload-wrap {
   position: absolute;
   left: 50%;
-  bottom: calc(82px + env(safe-area-inset-bottom));
+  top: calc(70px + env(safe-area-inset-top));
   transform: translateX(-50%);
   width: min(84vw, 310px);
   padding: 10px 14px;

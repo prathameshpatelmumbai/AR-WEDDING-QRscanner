@@ -2,6 +2,8 @@ export const AR_STATES = {
   IDLE: 'IDLE',
   CAMERA_READY: 'CAMERA_READY',
   SCANNING: 'SCANNING',
+  SURFACE_SCAN: 'SURFACE_SCAN',
+  SURFACE_READY: 'SURFACE_READY',
   QR_FOUND: 'QR_FOUND',
   CARD_GROW: 'CARD_GROW',
   CARD_OPEN: 'CARD_OPEN',
@@ -60,6 +62,28 @@ export class InvitationStateMachine {
 
   startScanning() {
     this.setState(AR_STATES.SCANNING);
+  }
+
+  enterSurfaceScan() {
+    this.hasStartedExperience = false;
+    this.stateElapsed = 0;
+    this.celebrationTriggered = false;
+    this.lostFade = 0;
+    this.coupleSpinAngleRad = 0;
+    this.activeSequenceState = AR_STATES.QR_FOUND;
+    this.setState(AR_STATES.SURFACE_SCAN);
+  }
+
+  setSurfaceLocked(locked) {
+    if (this.hasStartedExperience) return;
+    if (this.state !== AR_STATES.SURFACE_SCAN && this.state !== AR_STATES.SURFACE_READY) {
+      return;
+    }
+    this.setState(locked ? AR_STATES.SURFACE_READY : AR_STATES.SURFACE_SCAN);
+  }
+
+  confirmSurfacePlacement() {
+    this.onTargetFound();
   }
 
   onTargetFound() {
@@ -195,6 +219,9 @@ export class InvitationStateMachine {
     return {
       state: this.state,
       activeSequenceState: this.activeSequenceState,
+      isSurfacePhase:
+        this.state === AR_STATES.SURFACE_SCAN || this.state === AR_STATES.SURFACE_READY,
+      isSurfaceReady: this.state === AR_STATES.SURFACE_READY,
       isVisible: this.hasStartedExperience && this.lostFade < 0.99,
       opacity: this.hasStartedExperience ? 1 - this.lostFade : 0,
       growProgress,
