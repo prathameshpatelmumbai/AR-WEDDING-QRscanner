@@ -10,7 +10,9 @@ try {
  desktop.on('pageerror',e=>errors.push(e.message));
  await desktop.goto(base);
  await desktop.locator('#desktop-fallback:not(.hidden)').waitFor();
- assert.equal(await desktop.locator('.target-preview').evaluate(i=>i.complete&&i.naturalWidth>0),true);
+ assert.equal(await desktop.locator('#desktop-qr-canvas').evaluate(c=>c.width>0&&c.height>0),true);
+ assert.equal(await desktop.locator('a[href="./qr/wedding-qr-printable.png"]').count(), 2);
+ assert.equal(await desktop.locator('img[src*="wedding-card.jpg"], a[href*="wedding-card.jpg"]').count(), 0);
  await desktop.screenshot({path:'test-results/desktop.png'});
  const page=await browser.newPage({viewport:{width:390,height:844}});
  page.on('pageerror',e=>errors.push(e.message));
@@ -63,6 +65,35 @@ try {
  await page.mouse.click(195,422);
  await page.waitForFunction(()=>window.__weddingARApp?.stateMachine?.hasStartedExperience,{},{timeout:5000});
  console.log('Surface reticle lock & 1-tap placement passed');
+ // Exercise actual QR scanning with ./qr/wedding-qr-printable.png -> flat surface lock -> 1-tap placement
+ await page.goto(base+'?preview=mobile');
+ await page.waitForFunction(()=>!!window.__weddingARApp);
+ await page.evaluate(()=>{window.__weddingARApp.config.qr.expectedUrl='https://prathameshpatelmumbai.github.io/AR-WEDDING-QRscanner/';});
+ await page.evaluate(async()=>{
+  const qrImg=new Image();qrImg.src='./qr/wedding-qr-printable.png';await qrImg.decode();
+  const c=document.createElement('canvas');c.width=720;c.height=1280;
+  const ctx=c.getContext('2d');window.__qrMode='qr';
+  const draw=()=>{
+   ctx.fillStyle='#e8dfd1';ctx.fillRect(0,0,720,1280);
+   if(window.__qrMode==='qr'){
+    ctx.drawImage(qrImg,160,440,400,400);
+   } else {
+    // Textured flat tabletop surface
+    ctx.fillStyle='#c9b79c';ctx.fillRect(0,0,720,1280);
+    ctx.fillStyle='#8c7456';
+    for(let y=120;y<1160;y+=80)for(let x=80;x<640;x+=80)ctx.fillRect(x,y,14,14);
+   }
+  };
+  draw();window.__qrCamTimer=setInterval(draw,33);
+  navigator.mediaDevices.getUserMedia=async()=>c.captureStream(30);
+ });
+ await page.locator('#btn-start-ar').click();
+ await page.waitForFunction(()=>window.__weddingARApp?.qrScannedForSurface===true,{},{timeout:20000});
+ await page.evaluate(()=>{window.__qrMode='surface';});
+ await page.waitForFunction(()=>window.__weddingARApp?.stateMachine?.state==='SURFACE_READY',{},{timeout:15000});
+ await page.mouse.click(195,422);
+ await page.waitForFunction(()=>window.__weddingARApp?.stateMachine?.hasStartedExperience,{},{timeout:5000});
+ console.log('Actual wedding-qr-printable.png QR scan -> surface lock -> 1-tap placement passed');
  // Exercise actual MindAR fallback matching and tracking with a synthetic camera stream.
  await page.goto(base+'?preview=mobile&tracker=mindar');
  await page.evaluate(async()=>{
