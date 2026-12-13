@@ -55,10 +55,11 @@
     "coupleRiseDurationSec": 1,
     "celebrationDurationSec": 3.2,
     "popperBurstDurationSec": 4.6,
-    "page2DelaySec": 20,
+    "page2DelaySec": 15,
     "page2OpenDurationSec": 1.25,
     "page2WildlifeDurationSec": 10,
-    "coupleRotateDegPerSec": 20
+    "coupleRotateDegPerSec": 20,
+    "page3DelaySec": 15
   },
   "colors": {
     "maroon": "#6E0E24",
