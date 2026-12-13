@@ -241,11 +241,30 @@ export class WeddingARScene {
   }
 
   adaptNaturalLighting(meanLuma = 128) {
+    if (this._xrLightActive) return;
     const target = THREE.MathUtils.clamp(meanLuma / 145, 0.68, 1.24);
     this._lightEma = this._lightEma * 0.94 + target * 0.06;
     this.hemiLight.intensity = 1.18 * this._lightEma;
     this.dirLight.intensity = 1.92 * this._lightEma;
     this.renderer.toneMappingExposure = 1.04 + 0.12 * (this._lightEma - 0.85);
+  }
+
+  setWebXRLightEstimation(active, xrLight = null, fallbackEnv = null) {
+    this._xrLightActive = Boolean(active);
+    if (active && xrLight) {
+      this.hemiLight.intensity = 0.25;
+      // Keep directional light for crisp ground shadow while letting XREstimatedLight drive primary color/probe
+      this.dirLight.intensity = 0.65;
+      if (xrLight.environment) {
+        this.scene.environment = xrLight.environment;
+      }
+    } else {
+      this.hemiLight.intensity = 1.18 * this._lightEma;
+      this.dirLight.intensity = 1.92 * this._lightEma;
+      if (fallbackEnv !== undefined && fallbackEnv !== null) {
+        this.scene.environment = fallbackEnv;
+      }
+    }
   }
 
   attachModels(assets) {
@@ -549,7 +568,8 @@ export class WeddingARScene {
     }
 
     if (!snapshot.isVisible) {
-      if (this.qrAnchorGroup.visible || this.surfaceReticleGroup.visible) {
+      const xrPresenting = Boolean(this.renderer.xr?.isPresenting);
+      if (this.qrAnchorGroup.visible || this.surfaceReticleGroup.visible || xrPresenting) {
         this.qrAnchorGroup.visible = false;
         if (!this.externalRenderer) this.renderer.render(this.scene, this.camera);
       }

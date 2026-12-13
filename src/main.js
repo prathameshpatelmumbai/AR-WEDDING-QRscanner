@@ -19,6 +19,9 @@ import { AR_STATES, InvitationStateMachine } from './ar/stateMachine.js';
 import { MindARFallbackController } from './ar/mindarFallback.js';
 import { initDesktopFallback, isMobileDevice } from './ui/desktopFallback.js';
 import { PinchZoomController } from './ui/pinchZoom.js';
+import { WebXRARController, formatWebXRError, isWebXRARSupported } from './ar/webxr/arSession.js';
+import { RETICLE_STATES } from './ar/webxr/reticle.js';
+import { ensureModelViewerLoaded } from './ar/webxr/modelViewerFallback.js';
 
 async function loadConfig() {
   const res = await fetch('./config.json', { cache: 'no-cache' });
@@ -67,7 +70,13 @@ class WeddingWebARApp {
     this.iconSoundOnEl = document.getElementById('icon-sound-on');
     this.iconSoundOffEl = document.getElementById('icon-sound-off');
     this.btnReplayEl = document.getElementById('btn-replay');
+    this.btnRepositionEl = document.getElementById('btn-reposition');
     this.btnRescanEl = document.getElementById('btn-rescan');
+    this.btnFindSurfaceEl = document.getElementById('btn-find-surface');
+    this.mvFallbackEl = document.getElementById('model-viewer-fallback');
+    this.mvUnsupportedMsgEl = document.getElementById('mv-unsupported-msg');
+    this.btnFallbackSensorEl = document.getElementById('btn-fallback-sensor-surface');
+    this.btnFallbackCloseEl = document.getElementById('btn-fallback-close');
     this.zoomChipEl = document.getElementById('zoom-chip');
     this.landscapeWarnEl = document.getElementById('landscape-warning');
 
@@ -82,6 +91,9 @@ class WeddingWebARApp {
     this.worldAnchor = null;
     this.anchorLocked = false;
     this.qrScannedForSurface = false;
+    this.awaitingFindSurfaceClick = false;
+    this.webxrSupported = null;
+    this.webxrCtrl = null;
     this.scannedSurfaceDistance = 0.36;
     this.pendingSurfacePose = null;
     this._tapStart = null;
@@ -169,6 +181,25 @@ class WeddingWebARApp {
     });
     this.btnRescanEl?.addEventListener('click', () => {
       this.rescanTarget();
+    });
+    this.btnFindSurfaceEl?.addEventListener('click', () => {
+      this._onFindFlatSurfaceClick();
+    });
+    this.btnRepositionEl?.addEventListener('click', () => {
+      this._onRepositionClick();
+    });
+    this.btnFallbackSensorEl?.addEventListener('click', () => {
+      this.mvFallbackEl?.classList.add('hidden');
+      this._enterSensorSurfaceMode();
+    });
+    this.btnFallbackCloseEl?.addEventListener('click', () => {
+      this.mvFallbackEl?.classList.add('hidden');
+      this.rescanTarget();
+    });
+
+    // Pre-resolve WebXR support in background so "Find flat surface" click keeps user gesture sync
+    isWebXRARSupported().then((supported) => {
+      this.webxrSupported = supported;
     });
 
     if (this.config.ui?.enablePinchZoom !== false) {
@@ -582,10 +613,12 @@ class WeddingWebARApp {
       this.scannedSurfaceDistance = THREE.MathUtils.clamp(pose.position.length(), 0.28, 0.58);
       if (!this.qrScannedForSurface && !this.stateMachine.hasStartedExperience) {
         this.qrScannedForSurface = true;
+        this.awaitingFindSurfaceClick = true;
         this.trackedRoi = null;
         this.surfaceDetector.reset();
         this.stateMachine.enterSurfaceScan();
-        this.showToast('QR verified! Aim at any flat surface', 2600);
+        this._prepareFindSurfacePrompt();
+        this.showToast('QR verified! Tap "Find flat surface"', 2800);
       }
       return;
     }
@@ -717,6 +750,152 @@ class WeddingWebARApp {
     return true;
   }
 
+  _prepareFindSurfacePrompt() {
+    this.awaitingFindSurfaceClick = true;
+    this.btnFindSurfaceEl?.classList.remove('hidden');
+    this.surfaceTapPillEl?.classList.add('hidden');
+    this.surfaceHudCardEl?.classList.remove('locked');
+    if (this.surfaceProgressFillEl) this.surfaceProgressFillEl.style.width = '0%';
+    if (this.surfaceInstructionEl) {
+      this.surfaceInstructionEl.textContent = 'QR verified! Tap "Find flat surface" to scan floor or table';
+    }
+  }
+
+  async _onFindFlatSurfaceClick() {
+    this.audio.unlock();
+
+    const supported =
+      this.webxrSupported !== null ? this.webxrSupported : await isWebXRARSupported();
+    this.webxrSupported = supported;
+
+    if (!supported) {
+      this._showModelViewerFallback();
+      return;
+    }
+
+    this.awaitingFindSurfaceClick = false;
+    this.btnFindSurfaceEl?.classList.add('hidden');
+
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = 0;
+    }
+    this.camera.stop();
+    this.videoEl.classList.add('hidden');
+
+    try {
+      this.webxrCtrl = new WebXRARController({
+        arScene: this.arScene,
+        stateMachine: this.stateMachine,
+        config: this.config,
+        domOverlayRoot: this.mobileUiEl,
+        onStateUpdate: ({ state, consecutiveHits, stableRequired }) => {
+          if (this.surfaceProgressFillEl) {
+            const pct = Math.round(
+              Math.min(1, consecutiveHits / Math.max(1, stableRequired)) * 100
+            );
+            this.surfaceProgressFillEl.style.width = `${pct}%`;
+          }
+          if (state === RETICLE_STATES.SURFACE_FOUND) {
+            if (this.surfaceInstructionEl) {
+              this.surfaceInstructionEl.textContent = 'Tap to place';
+            }
+            this.surfaceHudCardEl?.classList.add('locked');
+            this.surfaceTapPillEl?.classList.remove('hidden');
+            if (this.surfaceTapPillEl) this.surfaceTapPillEl.textContent = 'Tap to place';
+            this.stateMachine.setSurfaceLocked(true);
+          } else if (state === RETICLE_STATES.SEARCHING) {
+            if (this.surfaceInstructionEl) {
+              this.surfaceInstructionEl.textContent =
+                'Move your phone slowly to scan the floor or table';
+            }
+            this.surfaceHudCardEl?.classList.remove('locked');
+            this.surfaceTapPillEl?.classList.add('hidden');
+            this.stateMachine.setSurfaceLocked(false);
+          }
+        },
+        onPlaced: () => {
+          this.audio.unlock();
+          this.stateMachine.confirmSurfacePlacement();
+          this.btnRepositionEl?.classList.remove('hidden');
+        },
+        onReposition: () => {
+          this.btnRepositionEl?.classList.add('hidden');
+          this.arScene.resetAnchor();
+          this.stateMachine.enterSurfaceScan();
+        },
+        onTrackingLost: (lost) => {
+          const p = this.lostOverlayEl.querySelector('p');
+          if (p) p.textContent = lost ? 'Tracking lost, move the phone' : 'Point at the QR again';
+          this.lostOverlayEl.classList.toggle('hidden', !lost);
+        },
+        onSessionEnd: () => {
+          this.webxrCtrl = null;
+          this.videoEl.classList.remove('hidden');
+          this.btnRepositionEl?.classList.add('hidden');
+          if (!this.isDemoMode) {
+            this.rescanTarget();
+          }
+        },
+        onError: (msg) => this.showToast(msg, 4500),
+      });
+
+      await this.webxrCtrl.start();
+    } catch (err) {
+      this.webxrCtrl = null;
+      this.videoEl.classList.remove('hidden');
+      this.showToast(formatWebXRError(err), 4800);
+      this._showModelViewerFallback(formatWebXRError(err));
+    }
+  }
+
+  _showModelViewerFallback(customMsg = null) {
+    if (this.mvUnsupportedMsgEl) {
+      if (!window.isSecureContext) {
+        this.mvUnsupportedMsgEl.textContent =
+          'WebXR requires HTTPS. Open this invitation over HTTPS, or use AR Quick View / Sensor Surface Mode below.';
+      } else if (customMsg) {
+        this.mvUnsupportedMsgEl.textContent = `${customMsg} You can use AR View below or continue with Sensor Surface Mode.`;
+      } else {
+        this.mvUnsupportedMsgEl.textContent =
+          "WebXR surface tracking isn't supported in this browser (such as iOS Safari or desktop). Use AR View below for Quick Look / Scene Viewer, or continue with Sensor Surface Mode.";
+      }
+    }
+    this.mvFallbackEl?.classList.remove('hidden');
+    ensureModelViewerLoaded();
+  }
+
+  _enterSensorSurfaceMode() {
+    this.awaitingFindSurfaceClick = false;
+    this.btnFindSurfaceEl?.classList.add('hidden');
+    this.surfaceDetector.reset();
+    if (this.surfaceTapPillEl) {
+      this.surfaceTapPillEl.textContent = 'Tap once anywhere to place invitation';
+    }
+    this.stateMachine.enterSurfaceScan();
+    if (!this.rafId && !this.isDemoMode) {
+      this.lastFrameMs = performance.now();
+      this.rafId = requestAnimationFrame((t) => this._loop(t));
+    }
+    this.showToast('Aim at any flat surface and tap once to place', 2600);
+  }
+
+  _onRepositionClick() {
+    if (this.webxrCtrl?.running) {
+      this.webxrCtrl.reposition();
+      return;
+    }
+    this.worldAnchor = null;
+    this.anchorLocked = false;
+    this.pendingSurfacePose = null;
+    this.awaitingFindSurfaceClick = false;
+    this.surfaceDetector.reset();
+    this.pinchCtrl?.reset();
+    this.arScene.resetAnchor();
+    this.btnRepositionEl?.classList.add('hidden');
+    this.stateMachine.enterSurfaceScan();
+  }
+
   _updateSurfaceHud(surf) {
     if (!this.surfaceInstructionEl || !this.surfaceProgressFillEl) return;
     const pct = Math.round(Math.max(0, Math.min(1, surf.confidence)) * 100);
@@ -789,6 +968,15 @@ class WeddingWebARApp {
   }
 
   rescanTarget() {
+    if (this.webxrCtrl) {
+      this.webxrCtrl.stop();
+      this.webxrCtrl = null;
+      this.videoEl.classList.remove('hidden');
+    }
+    this.mvFallbackEl?.classList.add('hidden');
+    this.btnFindSurfaceEl?.classList.add('hidden');
+    this.btnRepositionEl?.classList.add('hidden');
+    this.awaitingFindSurfaceClick = false;
     if (this.mindarCtrl) {
       this.mindarCtrl.resetAnchor();
       this.lostOverlayEl.classList.add('hidden');
@@ -812,7 +1000,20 @@ class WeddingWebARApp {
     this.surfaceDetector.reset();
     this.pinchCtrl?.reset();
     this.arScene.resetAnchor();
+    const lostP = this.lostOverlayEl.querySelector('p');
+    if (lostP) lostP.textContent = 'Point at the QR again';
     this.stateMachine.resetToScanning();
+
+    // Restart getUserMedia camera if it had been stopped for WebXR
+    if (!this.isDemoMode && !this.camera.stream) {
+      this.camera.start().then((camInfo) => {
+        this.videoSize = { width: camInfo.width, height: camInfo.height };
+        this._syncViewportProjection();
+        this._startVideoFrameWatcher();
+        this.lastFrameMs = performance.now();
+        this.rafId = requestAnimationFrame((t) => this._loop(t));
+      }).catch(() => {});
+    }
   }
 
   _dispatchQRFrame(now) {
@@ -940,6 +1141,7 @@ class WeddingWebARApp {
   }
 
   _loop(now) {
+    if (this.webxrCtrl?.running) return;
     this.rafId = requestAnimationFrame((t) => this._loop(t));
 
     // Re-sync camera projection if iOS/Android dynamically updates stream dimensions
@@ -960,7 +1162,9 @@ class WeddingWebARApp {
 
     if (usePersistentWorldAnchor) {
       if (!this.worldAnchor && this.qrScannedForSurface) {
-        this._updateSurfaceDetectionLoop(now);
+        if (!this.awaitingFindSurfaceClick) {
+          this._updateSurfaceDetectionLoop(now);
+        }
       } else {
         // Lock world anchor permanently after initial 350ms settle window -> no QR needed ever again!
         if (this.worldAnchor && !this.anchorLocked && now - this.worldAnchor.spawnTimeMs >= this.spawnSettleWindowMs) {
@@ -1122,6 +1326,10 @@ class WeddingWebARApp {
       (this.stateMachine.hasStartedExperience || nextState === AR_STATES.SURFACE_READY) && !isLost && !estimated
     );
     this.btnReplayEl.classList.toggle('hidden', !this.stateMachine.hasStartedExperience);
+    this.btnRepositionEl?.classList.toggle(
+      'hidden',
+      !this.stateMachine.hasStartedExperience || this.isDemoMode || Boolean(this.mindarCtrl)
+    );
     this.btnRescanEl?.classList.toggle(
       'hidden',
       (!this.stateMachine.hasStartedExperience && !isSurface) || this.isDemoMode
@@ -1167,6 +1375,7 @@ class WeddingWebARApp {
     if (this._onPointerUp) document.removeEventListener('pointerup', this._onPointerUp);
     if (this._onPointerCancel) document.removeEventListener('pointercancel', this._onPointerCancel);
     this.qrWorker?.terminate();
+    this.webxrCtrl?.stop();
     this.camera.stop();
     this.gyro.dispose();
     this.mindarCtrl?.stop();
