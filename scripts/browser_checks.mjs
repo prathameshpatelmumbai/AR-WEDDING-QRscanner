@@ -56,8 +56,15 @@ try {
  await page.locator('#permission-error:not(.hidden)').waitFor({timeout:45000});
  assert.equal(await page.locator('#btn-start-ar').isEnabled(),true);
  console.log('Desktop, custom cover, opening, haldi, third-page jungle, camera-denial retry passed');
- // Exercise actual MindAR matching and tracking with a synthetic camera stream.
- await page.goto(base+'?preview=mobile');
+ // Verify QR -> flat surface reticle lock -> 1-tap placement flow
+ await page.goto(base+'?demo=1&step=surface');
+ await page.waitForFunction(()=>window.__weddingARApp?.stateMachine?.state==='SURFACE_READY',{},{timeout:15000});
+ await page.screenshot({path:'test-results/surface-reticle.png'});
+ await page.mouse.click(195,422);
+ await page.waitForFunction(()=>window.__weddingARApp?.stateMachine?.hasStartedExperience,{},{timeout:5000});
+ console.log('Surface reticle lock & 1-tap placement passed');
+ // Exercise actual MindAR fallback matching and tracking with a synthetic camera stream.
+ await page.goto(base+'?preview=mobile&tracker=mindar');
  await page.evaluate(async()=>{
   const image=new Image();image.src='./targets/wedding-card.jpg';await image.decode();
   const c=document.createElement('canvas');c.width=960;c.height=720;
