@@ -13,9 +13,9 @@
     <title>Royal Indian Wedding • WebAR Invitation</title>
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-    <script type="module" crossorigin src="./assets/index-C53IX4Fw.js"></script>
-    <link rel="modulepreload" crossorigin href="./assets/three-Cvl_Xocl.js">
-    <link rel="stylesheet" crossorigin href="./assets/index-Bc2CguRH.css">
+    <script type="module" crossorigin src="./assets/index-DdUMxMSw.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/three-BcEwiVSj.js">
+    <link rel="stylesheet" crossorigin href="./assets/index-vkw59UsK.css">
   </head>
   <body>
     <div id="app" class="app-root">
@@ -77,13 +77,50 @@
           <div class="surface-hud-card" id="surface-hud-card">
             <div class="surface-status-row">
               <span class="surface-dot" id="surface-dot"></span>
-              <span id="surface-instruction">Point at a flat surface (table, bed, glass, book)…</span>
+              <span id="surface-instruction">Move your phone slowly to scan the floor or table</span>
             </div>
             <div class="surface-progress-track" id="surface-progress-track">
               <div class="surface-progress-fill" id="surface-progress-fill"></div>
             </div>
           </div>
-          <div id="surface-tap-pill" class="surface-tap-pill hidden">Tap once anywhere to place invitation</div>
+          <button id="btn-find-surface" class="primary-btn find-surface-btn hidden" type="button">
+            Find flat surface
+          </button>
+          <div id="surface-tap-pill" class="surface-tap-pill hidden">Tap to place</div>
+        </div>
+
+        <!-- Unsupported WebXR Fallback (<model-viewer> Quick Look / Scene Viewer + Sensor Mode) -->
+        <div id="model-viewer-fallback" class="modal-backdrop hidden">
+          <div class="welcome-card mv-card">
+            <div class="mandala-emblem">✦</div>
+            <h2 class="mv-title">AR Quick View</h2>
+            <p id="mv-unsupported-msg" class="welcome-sub">
+              WebXR surface tracking isn't supported in this browser (such as iOS Safari or desktop). Use AR View below for Quick Look / Scene Viewer, or continue with sensor surface mode.
+            </p>
+            <div class="mv-box">
+              <model-viewer
+                id="fallback-model-viewer"
+                src="./models/mandap.glb"
+                ar
+                ar-modes="webxr scene-viewer quick-look"
+                camera-controls
+                auto-rotate
+                touch-action="pan-y"
+                shadow-intensity="1"
+                alt="3D Wedding Decoration Mandap"
+              >
+                <button slot="ar-button" class="primary-btn mv-ar-btn" type="button">
+                  View in AR (Quick Look / Scene Viewer)
+                </button>
+              </model-viewer>
+            </div>
+            <button id="btn-fallback-sensor-surface" class="secondary-btn mv-sensor-btn" type="button">
+              Continue with Sensor Surface Mode
+            </button>
+            <button id="btn-fallback-close" class="target-link mv-close-btn" type="button">
+              Back to QR Scanner
+            </button>
+          </div>
         </div>
 
         <!-- Toast / Low-light Banner -->
@@ -109,6 +146,17 @@
               <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
             </svg>
             <span>Replay</span>
+          </button>
+          <button id="btn-reposition" class="action-btn secondary-action hidden" title="Move invitation to another surface">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M5 9l-3 3 3 3" />
+              <path d="M9 5l3-3 3 3" />
+              <path d="M15 19l-3 3-3-3" />
+              <path d="M19 9l3 3-3 3" />
+              <line x1="2" y1="12" x2="22" y2="12" />
+              <line x1="12" y1="2" x2="12" y2="22" />
+            </svg>
+            <span>Reposition</span>
           </button>
           <button id="btn-rescan" class="action-btn secondary-action hidden" title="Scan QR again to reposition">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
