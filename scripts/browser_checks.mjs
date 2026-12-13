@@ -1,7 +1,7 @@
 import { chromium } from '@playwright/test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-const browser=await chromium.launch({headless:true,args:['--enable-unsafe-swiftshader']});
+const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH||undefined,args:['--enable-unsafe-swiftshader']});
 const base=process.env.TEST_URL || 'http://127.0.0.1:5173/';
 await fs.mkdir('test-results',{recursive:true});
 const errors=[];
@@ -23,6 +23,22 @@ try {
  await page.screenshot({path:'test-results/cover.png'});
  await page.evaluate(()=>{const a=window.__weddingARApp;a.stateMachine.durations.cardGrow=0.1;a.stateMachine.replay();});
  await page.waitForTimeout(5000);
+ await page.evaluate(()=>{
+  const a=window.__weddingARApp;
+  a.stateMachine.setState('ROTATE_LOOP');a.stateMachine.stateElapsed=0;
+  a.stateMachine.page1OpenElapsed=0;a.stateMachine.durations.page2Delay=120;
+  a.arScene.celebration.reset();
+ });
+ await page.waitForTimeout(750);
+ const inside=await page.evaluate(()=>{
+  const a=window.__weddingARApp;
+  let meshCount=0;a.arScene.mandapAsset?.scene?.traverse(o=>{if(o.isMesh)meshCount++;});
+  return {mandap:!!a.preloader.assets.mandap,standee:!!a.arScene.page1Standee,cutout:!!a.arScene.coupleCutoutMesh,
+    meshes:meshCount,standeeName:a.arScene.page1Standee?.group?.name,
+    cardHeight:a.arScene.card.dimensions.height};
+ });
+ assert(inside.mandap && inside.standee && !inside.cutout && inside.meshes>=10);
+ assert.equal(inside.standeeName, 'RitikaWedsJeetStandee');
  await page.screenshot({path:'test-results/open.png'});
  await page.evaluate(()=>window.__weddingARApp.stateMachine.jumpToPage2());
  await page.waitForTimeout(2000);

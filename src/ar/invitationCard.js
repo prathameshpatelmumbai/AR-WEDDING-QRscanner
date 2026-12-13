@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyInvitationPhoto } from './invitationPhoto.js';
 
 /**
  * Draw an ornamental Indian mandala / lotus medallion onto a 2D canvas context.
@@ -218,58 +219,54 @@ function makeFrontCoverTextures(config) {
   return { map, metalnessMap };
 }
 
+function drawScatteredPetals(ctx, w, h) {
+  const petals = [
+    [130, 620, 10, 5, 0.4, '#E8A9AB'],
+    [155, 650, 8, 4.5, -0.3, '#F2C6C4'],
+    [195, 608, 11, 5.5, 0.8, '#D98D90'],
+    [225, 648, 9, 4.5, -0.7, '#EAC0BD'],
+    [265, 630, 8, 4, 0.2, '#E5A3A6'],
+    [320, 665, 9, 4.8, -0.5, '#F0C7C2'],
+    [360, 642, 7.5, 4, 0.9, '#D88D90'],
+    [95, 580, 9, 4.5, -0.6, '#E8B3B2'],
+    [790, 648, 9, 4.5, 0.5, '#EBB8B6'],
+    [835, 630, 8, 4, -0.4, '#D98D90'],
+  ];
+  ctx.save();
+  for (const [px, py, rx, ry, rot, color] of petals) {
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(rot);
+    ctx.globalAlpha = 0.72;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
 function makeInsideLeftTexture(config) {
   const w = 1008;
   const h = 768;
   const { canvas, ctx } = createCanvas(w, h);
 
-  const maroon = config.colors?.maroon || '#6E0E24';
-  const deepMaroon = config.colors?.deepMaroon || '#3E0614';
-  const gold = config.colors?.gold || '#E5B84B';
-  const ivory = config.colors?.ivory || '#FDF6E3';
-
-  ctx.fillStyle = deepMaroon;
+  const gold = config.colors?.gold || '#C9A256';
+  const grad = ctx.createRadialGradient(w * 0.5, h * 0.48, 60, w * 0.5, h * 0.5, w * 0.65);
+  grad.addColorStop(0, '#FCF6EB');
+  grad.addColorStop(1, '#EFE0C9');
+  ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
-  // Cream framed inner card
-  ctx.fillStyle = ivory;
-  ctx.fillRect(36, 36, w - 72, h - 72);
-
-  ctx.strokeStyle = maroon;
-  ctx.lineWidth = 4;
-  ctx.strokeRect(48, 48, w - 96, h - 96);
-
   ctx.strokeStyle = gold;
-  ctx.lineWidth = 3;
-  ctx.strokeRect(58, 58, w - 116, h - 116);
+  ctx.lineWidth = 4;
+  ctx.strokeRect(28, 28, w - 56, h - 56);
+  ctx.lineWidth = 1.8;
+  ctx.strokeRect(38, 38, w - 76, h - 76);
 
-  drawCornerFlourishes(ctx, w, h, 64, maroon);
-  drawMandala(ctx, w * 0.5, h * 0.42, 155, gold, 0.35, 16);
-  drawMandala(ctx, w * 0.5, h * 0.42, 100, maroon, 0.25, 12);
-
-  ctx.textAlign = 'center';
-  ctx.fillStyle = maroon;
-  ctx.font = '600 28px Georgia, serif';
-  ctx.fillText(config.couple?.blessing || '॥ श्री गणेशाय नमः ॥', w * 0.5, 128);
-
-  ctx.fillStyle = '#7C2D12';
-  ctx.font = 'italic 24px Georgia, serif';
-  const blessingQuote = [
-    'Two hearts, two families,',
-    'one sacred bond of love',
-    'and eternal togetherness.',
-  ];
-  blessingQuote.forEach((line, idx) => {
-    ctx.fillText(line, w * 0.5, 535 + idx * 36);
-  });
-
-  ctx.fillStyle = maroon;
-  ctx.font = 'bold 40px Georgia, serif';
-  ctx.fillText(config.couple?.monogram || 'A & M', w * 0.5, h * 0.44);
-
-  ctx.fillStyle = '#92400E';
-  ctx.font = '500 21px system-ui, sans-serif';
-  ctx.fillText(config.event?.rsvpNote || 'With Love & Warm Regards', w * 0.5, h - 82);
+  drawCornerFlourishes(ctx, w, h, 42, gold);
+  drawMandala(ctx, w * 0.5, h * 0.5, 165, gold, 0.14, 16);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -283,114 +280,43 @@ function makeInsideRightTextures(config) {
   const { canvas, ctx } = createCanvas(w, h);
   const { canvas: metalCanvas, ctx: mCtx } = createCanvas(w, h);
 
-  const maroon = config.colors?.maroon || '#6E0E24';
-  const deepMaroon = config.colors?.deepMaroon || '#3E0614';
-  const gold = config.colors?.gold || '#E5B84B';
-  const ivory = config.colors?.ivory || '#FDF6E3';
+  const gold = '#C9A256';
 
-  // Royal maroon border with ivory center
-  ctx.fillStyle = deepMaroon;
+  // Warm champagne-ivory open book parchment matching reference image
+  const grad = ctx.createRadialGradient(w * 0.55, h * 0.48, 80, w * 0.5, h * 0.5, w * 0.68);
+  grad.addColorStop(0.0, '#FCF6EC');
+  grad.addColorStop(0.7, '#F6EAD7');
+  grad.addColorStop(1.0, '#EBDBC1');
+  ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
-  ctx.fillStyle = ivory;
-  ctx.fillRect(34, 34, w - 68, h - 68);
+  // Subtle book spine crease shadow along left edge
+  const spineGrad = ctx.createLinearGradient(0, 0, 48, 0);
+  spineGrad.addColorStop(0, 'rgba(90, 62, 36, 0.22)');
+  spineGrad.addColorStop(1, 'rgba(90, 62, 36, 0)');
+  ctx.fillStyle = spineGrad;
+  ctx.fillRect(0, 0, 48, h);
 
-  mCtx.fillStyle = '#050505';
+  mCtx.fillStyle = '#040404';
   mCtx.fillRect(0, 0, w, h);
 
-  // Double gold & maroon border
+  // Delicate double gold hairline border + ornamental corner flourishes
   ctx.strokeStyle = gold;
-  ctx.lineWidth = 6;
-  ctx.strokeRect(46, 46, w - 92, h - 92);
-  ctx.strokeStyle = maroon;
-  ctx.lineWidth = 2.5;
-  ctx.strokeRect(58, 58, w - 116, h - 116);
+  ctx.lineWidth = 4;
+  ctx.strokeRect(26, 26, w - 52, h - 52);
+  ctx.lineWidth = 1.8;
+  ctx.strokeRect(36, 36, w - 72, h - 72);
 
-  mCtx.strokeStyle = '#ffffff';
-  mCtx.lineWidth = 6;
-  mCtx.strokeRect(46, 46, w - 92, h - 92);
+  mCtx.strokeStyle = '#d8d8d8';
+  mCtx.lineWidth = 4;
+  mCtx.strokeRect(26, 26, w - 52, h - 52);
 
-  drawCornerFlourishes(ctx, w, h, 64, gold);
-  drawCornerFlourishes(mCtx, w, h, 64, '#ffffff');
-  drawMandala(ctx, w * 0.5, h * 0.50, 200, gold, 0.16, 16);
+  drawCornerFlourishes(ctx, w, h, 40, gold);
+  drawCornerFlourishes(mCtx, w, h, 40, '#e0e0e0');
 
-  ctx.textAlign = 'center';
-
-  // Header
-  ctx.fillStyle = maroon;
-  ctx.font = '600 22px system-ui, sans-serif';
-  ctx.fillText((config.couple?.subtitle || 'Together with their families').toUpperCase(), w * 0.5, 110);
-
-  ctx.fillStyle = '#6B2D36';
-  ctx.font = 'italic 22px Georgia, serif';
-  const inviteLines = wrapTextLines(
-    ctx,
-    config.couple?.invitationLine || 'Request the honour of your presence at the wedding celebration of',
-    w - 220
-  );
-  inviteLines.forEach((line, idx) => {
-    ctx.fillText(line, w * 0.5, 148 + idx * 30);
-  });
-
-  // Couple Names (hero typography)
-  const groom = config.couple?.groomName || 'Aarav';
-  const bride = config.couple?.brideName || 'Meera';
-
-  ctx.fillStyle = maroon;
-  ctx.font = 'bold 64px Georgia, "Times New Roman", serif';
-  ctx.fillText(groom, w * 0.5, 266);
-
-  ctx.fillStyle = gold;
-  ctx.font = 'italic 40px Georgia, serif';
-  ctx.fillText('&', w * 0.5, 316);
-
-  ctx.fillStyle = maroon;
-  ctx.font = 'bold 64px Georgia, "Times New Roman", serif';
-  ctx.fillText(bride, w * 0.5, 374);
-
-  // Shimmer on names
-  mCtx.textAlign = 'center';
-  mCtx.fillStyle = '#c8c8c8';
-  mCtx.font = 'bold 64px Georgia, "Times New Roman", serif';
-  mCtx.fillText(groom, w * 0.5, 266);
-  mCtx.fillText(bride, w * 0.5, 374);
-
-  // Ornamental gold divider
-  ctx.strokeStyle = gold;
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(220, 412);
-  ctx.lineTo(w - 220, 412);
-  ctx.stroke();
-
-  // Event Date & Time
-  ctx.fillStyle = '#4A0E1B';
-  ctx.font = 'bold 29px Georgia, serif';
-  ctx.fillText(config.event?.date || 'Saturday, 12 December 2026', w * 0.5, 458);
-
-  ctx.fillStyle = '#7C2D12';
-  ctx.font = '500 22px system-ui, sans-serif';
-  ctx.fillText(config.event?.time || '6:30 PM Onwards • Baraat & Pheras', w * 0.5, 496);
-
-  // Venue Box
-  ctx.fillStyle = 'rgba(110, 14, 36, 0.06)';
-  ctx.fillRect(150, 526, w - 300, 126);
-  ctx.strokeStyle = gold;
-  ctx.lineWidth = 2;
-  ctx.strokeRect(150, 526, w - 300, 126);
-
-  ctx.fillStyle = maroon;
-  ctx.font = 'bold 28px Georgia, serif';
-  ctx.fillText(config.event?.venue || 'The Royal Rajwada Palace', w * 0.5, 578);
-
-  ctx.fillStyle = '#5C1B26';
-  ctx.font = '500 23px system-ui, sans-serif';
-  ctx.fillText(config.event?.city || 'Udaipur, Rajasthan', w * 0.5, 622);
-
-  // Footer
-  ctx.fillStyle = '#92400E';
-  ctx.font = 'italic 21px Georgia, serif';
-  ctx.fillText('Warmest welcome awaits you', w * 0.5, h - 76);
+  // Very subtle faint gold watermark medallion & scattered rose petals
+  drawMandala(ctx, w * 0.62, h * 0.48, 175, gold, 0.09, 16);
+  drawScatteredPetals(ctx, w, h);
 
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
@@ -520,11 +446,19 @@ export function createInvitationCard(config) {
     opacity: 1,
   });
 
+  const pageEdgeMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#DFC8A2'),
+    roughness: 0.65,
+    metalness: 0.12,
+    transparent: true,
+    opacity: 1,
+  });
+
   const insideRightMat = new THREE.MeshStandardMaterial({
     map: insideRightMap,
     metalnessMap: insideRightMetal,
-    metalness: 0.75,
-    roughness: 0.38,
+    metalness: 0.65,
+    roughness: 0.52,
     transparent: true,
     opacity: 1,
   });
@@ -595,7 +529,7 @@ export function createInvitationCard(config) {
   const pageLeafGeo = new THREE.BoxGeometry(width - 0.002, height - 0.002, pageLeafThick);
   const pageLeafMats = [
     goldTrimMat,
-    maroonEdgeMat,
+    pageEdgeMat,
     goldTrimMat,
     goldTrimMat,
     insideRightMat, // +Z Page 1 wedding invitation (front of turning leaf)
@@ -630,6 +564,7 @@ export function createInvitationCard(config) {
 
   const allMaterials = [
     maroonEdgeMat,
+    pageEdgeMat,
     goldTrimMat,
     insideRightMat,
     coverFrontMat,
@@ -656,6 +591,9 @@ export function createInvitationCard(config) {
     coverPivot,
     pageLeafPivot,
     dimensions: { width, height, thickness },
+    attachInsidePhoto(asset) {
+      if (asset?.texture) applyInvitationPhoto(insideRightMat, asset.texture);
+    },
     /**
      * Attach a loaded 3D GLB model as the front cover of the invitation card as-is,
      * preserving its original aspect ratio and geometry while hinging cleanly at the spine.

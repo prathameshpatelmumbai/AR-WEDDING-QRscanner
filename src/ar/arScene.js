@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { createInvitationCard } from './invitationCard.js';
 import { CelebrationEffects } from './celebrationEffects.js';
 import { JungleScene } from './jungleScene.js';
+import { createSeatedCouple } from './seatedCouple.js';
+import { createRitikaJeetStandee } from './page1Standee.js';
 import { AR_STATES } from './stateMachine.js';
 
 function easeOutBack(x) {
@@ -104,8 +106,28 @@ export class WeddingARScene {
     this.coupleCutoutGeo = null;
     this.coupleCutoutMat = null;
 
+    this.mandapAsset = null;
+    this.page1Standee = null;
     this.groomAsset = null;
     this.brideAsset = null;
+    if (config.models?.coupleDisplayMode === 'mandap') {
+      this.coupleAlignGroup.position.set(0, 0, 0.0022);
+      this.page1Standee = createRitikaJeetStandee();
+      this.page1Standee.group.position.set(-0.051, 0, 0.013);
+      this.page1Standee.group.rotation.y = 0.26;
+      this.coupleSpinGroup.add(this.page1Standee.group);
+    } else if (config.models?.coupleDisplayMode === 'seated') {
+      this.seatedCouple = createSeatedCouple();
+      this.coupleSpinGroup.add(this.seatedCouple.group);
+      this.coupleAlignGroup.position.set(0, this.card.dimensions.height * .5 - .005, .0025);
+      // Soft local contact shadow supplements the directional mesh shadows.
+      this.coupleContactMaterial = new THREE.MeshBasicMaterial({map:this._contactTex, transparent:true, opacity:.3, depthWrite:false});
+      this.coupleContactGeometry = new THREE.PlaneGeometry(.064,.032);
+      this.coupleContactShadow = new THREE.Mesh(this.coupleContactGeometry,this.coupleContactMaterial);
+      this.coupleContactShadow.position.set(0,this.coupleAlignGroup.position.y,.0021);
+      this.coupleContactShadow.visible=false;
+      this.floatGroup.add(this.coupleContactShadow);
+    }
 
     // Celebration effects (poppers, confetti, streamers, blue light pops & persistent aura)
     this.celebration = new CelebrationEffects(config);
@@ -225,6 +247,7 @@ export class WeddingARScene {
 
   attachModels(assets) {
     if (!assets) return;
+    if (assets.invitationInside) this.card.attachInsidePhoto(assets.invitationInside);
 
     if (assets.cover) {
       this.card?.attachCoverModel?.(assets.cover);
@@ -266,6 +289,27 @@ export class WeddingARScene {
       this.coupleCutoutGeo = geo;
       this.coupleCutoutMat = mat;
       this.coupleCutoutMesh = mesh;
+    }
+
+    if (assets.mandap && !this.mandapAsset) {
+      this.mandapAsset = assets.mandap;
+      const m = assets.mandap.scene;
+      m.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(m);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+
+      // Fit 9.0cm wide mandap cleanly onto right/center-right of Page 1 next to the standee
+      const mandapScale = 0.090 / Math.max(size.x, 1e-4);
+      m.scale.multiplyScalar(mandapScale);
+      m.position.set(
+        0.020 - center.x * mandapScale,
+        -box.min.y * mandapScale,
+        -0.002 - center.z * mandapScale
+      );
+      this.coupleSpinGroup.add(m);
     }
 
     if (assets.groom && !this.groomAsset) {
@@ -550,7 +594,13 @@ export class WeddingARScene {
       this.coupleAlignGroup.scale.setScalar(popScale);
 
       // Arc upward during rise and settle neatly on card (keep standee flush on top rim)
-      if (this.coupleCutoutMesh) {
+      if (this.mandapAsset || this.page1Standee) {
+        this.coupleAlignGroup.position.z = 0.0022;
+        this.coupleSpinGroup.rotation.y = 0;
+      } else if (this.seatedCouple) {
+        this.coupleAlignGroup.position.z = .0025;
+        this.coupleSpinGroup.rotation.y = 0;
+      } else if (this.coupleCutoutMesh) {
         this.coupleAlignGroup.position.z = 0.001;
         const spinMode = this.config.models?.cutoutSpinMode || 'sway';
         this.coupleSpinGroup.rotation.y =
@@ -565,7 +615,7 @@ export class WeddingARScene {
       }
 
       // Subtle breathing bob + embedded AnimationMixer
-      const breathe = 1 + 0.018 * Math.sin(timeSec * 3.1);
+      const breathe = this.mandapAsset || this.seatedCouple ? 1 : 1 + 0.018 * Math.sin(timeSec * 3.1);
       this.coupleSpinGroup.scale.set(1, breathe, 1);
 
       if (snapshot.state !== AR_STATES.LOST) {
@@ -576,10 +626,17 @@ export class WeddingARScene {
       this.coupleAlignGroup.visible = false;
     }
 
+    if (this.coupleContactShadow) {
+      this.coupleContactShadow.visible = this.coupleAlignGroup.visible;
+      this.coupleContactMaterial.opacity = .3 * coupleAlpha * snapshot.riseProgress;
+    }
     if (Math.abs(coupleAlpha - this._lastCoupleOpacity) > 0.005) {
       if (this.coupleCutoutMat) {
         this.coupleCutoutMat.opacity = coupleAlpha;
       }
+      this.mandapAsset?.setOpacity(coupleAlpha);
+      this.page1Standee?.setOpacity(coupleAlpha);
+      this.seatedCouple?.setOpacity(coupleAlpha);
       this.groomAsset?.setOpacity(coupleAlpha);
       this.brideAsset?.setOpacity(coupleAlpha);
       this._lastCoupleOpacity = coupleAlpha;
@@ -628,6 +685,10 @@ export class WeddingARScene {
   }
 
   dispose() {
+    this.page1Standee?.dispose();
+    this.seatedCouple?.dispose();
+    this.coupleContactGeometry?.dispose();
+    this.coupleContactMaterial?.dispose();
     this.card.dispose();
     this.coupleCutoutGeo?.dispose();
     this.coupleCutoutMat?.dispose();

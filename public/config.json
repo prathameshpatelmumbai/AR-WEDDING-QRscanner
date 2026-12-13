@@ -1,8 +1,8 @@
 {
   "couple": {
-    "groomName": "Aarav",
-    "brideName": "Meera",
-    "monogram": "A & M",
+    "groomName": "जीत",
+    "brideName": "रितिका",
+    "monogram": "रि & जी",
     "blessing": "॥ श्री गणेशाय नमः ॥",
     "subtitle": "Together with their families",
     "invitationLine": "Request the honour of your presence at the wedding celebration of"
@@ -69,7 +69,8 @@
   },
   "models": {
     "cover": "./models/cover.glb",
-    "coupleDisplayMode": "cutout",
+    "coupleDisplayMode": "mandap",
+    "mandap": "./models/mandap.glb",
     "coupleCutout": "./textures/couple-cutout.webp",
     "cutoutWidthMeters": 0.088,
     "cutoutSpinMode": "sway",

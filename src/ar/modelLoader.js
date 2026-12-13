@@ -26,10 +26,12 @@ export class AssetPreloader {
 
     this.assets = {
       cover: null,
+      mandap: null,
       groom: null,
       bride: null,
       popper: null,
       coupleTexture: null,
+      invitationInside: null,
     };
     this.textureLoader = new THREE.TextureLoader();
     this.loadingPromise = null;
@@ -40,9 +42,16 @@ export class AssetPreloader {
 
     const displayMode = this.config.models?.coupleDisplayMode || 'models';
     const cutoutUrl = this.config.models?.coupleCutout;
+    const mandapUrl = this.config.models?.mandap;
     const coverUrl = this.config.models?.cover;
-    const entries =
-      displayMode === 'cutout' && cutoutUrl
+    const entries = displayMode === 'mandap' && mandapUrl
+      ? [
+          ['mandap', mandapUrl, 'raw-glb'],
+          ['popper', this.config.models?.popper || './models/popper.glb', 'glb'],
+        ]
+      : displayMode === 'seated'
+      ? [['popper', this.config.models?.popper || './models/popper.glb', 'glb']]
+      : displayMode === 'cutout' && cutoutUrl
         ? [
             ['coupleTexture', cutoutUrl, 'texture'],
             ['popper', this.config.models?.popper || './models/popper.glb', 'glb'],
@@ -52,6 +61,8 @@ export class AssetPreloader {
             ['bride', this.config.models?.bride || './models/bride.glb', 'glb'],
             ['popper', this.config.models?.popper || './models/popper.glb', 'glb'],
           ];
+
+    if (this.config.models?.invitationInside) entries.push(['invitationInside', this.config.models.invitationInside, 'texture']);
 
     if (coverUrl) {
       entries.push(['cover', coverUrl, 'raw-glb']);
