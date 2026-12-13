@@ -41,14 +41,21 @@ try {
  assert.equal(inside.standeeName, 'RitikaWedsJeetStandee');
  await page.screenshot({path:'test-results/open.png'});
  await page.evaluate(()=>window.__weddingARApp.stateMachine.jumpToPage2());
- await page.waitForTimeout(2000);
+ await page.waitForFunction(()=>window.__weddingARApp.stateMachine.state==='PAGE2_ACTIVE',{},{timeout:60000});
+ const haldi=await page.evaluate(()=>{const a=window.__weddingARApp;return {visible:a.arScene.haldiScene.group.visible,sign:a.arScene.haldiScene.standee.name,jungle:a.arScene.jungleScene.group.visible};});
+ assert(haldi.visible && !haldi.jungle);assert.equal(haldi.sign,'Haldi11AMStandee');
+ await page.screenshot({path:'test-results/haldi.png'});
+ await page.evaluate(()=>window.__weddingARApp.stateMachine.jumpToPage3());
+ await page.waitForFunction(()=>window.__weddingARApp.stateMachine.state==='PAGE3_ACTIVE',{},{timeout:60000});
+ assert.equal(await page.evaluate(()=>window.__weddingARApp.arScene.haldiScene.group.visible),false);
+ assert.equal(await page.evaluate(()=>window.__weddingARApp.arScene.jungleScene.group.visible),true);
  await page.screenshot({path:'test-results/jungle.png'});
  await page.goto(base+'?preview=mobile');
  await page.evaluate(()=>{navigator.mediaDevices.getUserMedia=async()=>{throw new DOMException('Denied','NotAllowedError')};});
  await page.locator('#btn-start-ar').click();
  await page.locator('#permission-error:not(.hidden)').waitFor({timeout:45000});
  assert.equal(await page.locator('#btn-start-ar').isEnabled(),true);
- console.log('Desktop, custom cover, opening, jungle, camera-denial retry passed');
+ console.log('Desktop, custom cover, opening, haldi, third-page jungle, camera-denial retry passed');
  // Exercise actual MindAR matching and tracking with a synthetic camera stream.
  await page.goto(base+'?preview=mobile');
  await page.evaluate(async()=>{

@@ -368,7 +368,7 @@ function makePage2JungleTextures(config) {
 
   lctx.fillStyle = gold;
   lctx.font = 'bold 24px Georgia, serif';
-  lctx.fillText('✦  Chapter Two  ✦', w * 0.5, 456);
+  lctx.fillText('✦  Chapter Three  ✦', w * 0.5, 456);
 
   // Right base meadow (Jungle 3D scene ground plane revealed under Page 1)
   const rightC = document.createElement('canvas');
@@ -415,7 +415,7 @@ function makePage2JungleTextures(config) {
  * Create a hinged two-page landscape Indian Wedding Invitation Book:
  * - Cover uses the custom 3D GLB model when attached (with fallback cover until loaded)
  * - Cover opens to reveal Page 1 (couple & wedding details)
- * - Page 1 leaf hinges open after 20s to reveal Page 2 (Jungle Meadow)
+ * - Page 1 reveals Haldi after 15s; its leaf reveals the jungle after another 15s
  */
 export function createInvitationCard(config) {
   const width = config.qr?.cardWidthMeters ?? 0.148;
@@ -496,7 +496,7 @@ export function createInvitationCard(config) {
     opacity: 1,
   });
 
-  // Base cover (sits flat at z <= 0); +Z face holds Page 2 Jungle floor revealed after Page 1 turns!
+  // Base cover (sits flat at z <= 0); +Z face holds Page 3 jungle floor revealed after the Haldi leaf turns!
   const baseGeo = new THREE.BoxGeometry(width, height, thickness);
   const baseMats = [
     goldTrimMat,
@@ -519,10 +519,21 @@ export function createInvitationCard(config) {
   spineMesh.castShadow = true;
   group.add(spineMesh);
 
+  // A dedicated haldi leaf lies between the first page and jungle base.
+  const haldiPaperMat = new THREE.MeshStandardMaterial({color:'#fff4d2',roughness:.94,metalness:0,transparent:true});
+  const haldiLeafPivot = new THREE.Group();
+  haldiLeafPivot.name = 'HaldiPageLeafPivot';
+  haldiLeafPivot.position.set(-width*.5,0,.0005);
+  const haldiLeafGeo = new THREE.BoxGeometry(width-.002,height-.002,.0005);
+  const haldiLeafMesh = new THREE.Mesh(haldiLeafGeo,[goldTrimMat,pageEdgeMat,goldTrimMat,goldTrimMat,haldiPaperMat,page2LeftMat]);
+  haldiLeafMesh.position.set((width-.002)*.5,0,.00025);
+  haldiLeafMesh.castShadow=true;haldiLeafMesh.receiveShadow=true;
+  haldiLeafPivot.add(haldiLeafMesh);group.add(haldiLeafPivot);
+
   // Middle Page 1 Leaf Pivot (sits cleanly at z = +0.0010 above base, flips left to reveal Page 2!)
   const pageLeafPivot = new THREE.Group();
   pageLeafPivot.name = 'CardPageLeafPivot';
-  pageLeafPivot.position.set(-width * 0.5, 0, 0.0010);
+  pageLeafPivot.position.set(-width * 0.5, 0, 0.0014);
   group.add(pageLeafPivot);
 
   const pageLeafThick = 0.0010;
@@ -533,7 +544,7 @@ export function createInvitationCard(config) {
     goldTrimMat,
     goldTrimMat,
     insideRightMat, // +Z Page 1 wedding invitation (front of turning leaf)
-    page2LeftMat,   // -Z Page 2 left spread (back of turning leaf)
+    haldiPaperMat,  // -Z warm paper alongside the haldi spread
   ];
   const pageLeafMesh = new THREE.Mesh(pageLeafGeo, pageLeafMats);
   pageLeafMesh.position.set((width - 0.002) * 0.5, 0, pageLeafThick * 0.5);
@@ -544,7 +555,7 @@ export function createInvitationCard(config) {
   // Hinged Front Cover pivot along left spine (clears page leaf at z = +0.0022)
   const coverPivot = new THREE.Group();
   coverPivot.name = 'CardCoverPivot';
-  coverPivot.position.set(-width * 0.5, 0, 0.0022);
+  coverPivot.position.set(-width * 0.5, 0, 0.0032);
   group.add(coverPivot);
 
   const coverGeo = new THREE.BoxGeometry(width, height, thickness);
@@ -563,6 +574,7 @@ export function createInvitationCard(config) {
   coverPivot.add(coverMesh);
 
   const allMaterials = [
+    haldiPaperMat,
     maroonEdgeMat,
     pageEdgeMat,
     goldTrimMat,
@@ -581,7 +593,7 @@ export function createInvitationCard(config) {
     page2LeftMap,
     page2RightMap,
   ];
-  const allGeometries = [baseGeo, spineGeo, pageLeafGeo, coverGeo];
+  const allGeometries = [baseGeo, spineGeo, pageLeafGeo, coverGeo, haldiLeafGeo];
 
   let attachedCoverAsset = null;
   let coverHolder = null;
@@ -590,6 +602,7 @@ export function createInvitationCard(config) {
     group,
     coverPivot,
     pageLeafPivot,
+    haldiLeafPivot,
     dimensions: { width, height, thickness },
     attachInsidePhoto(asset) {
       if (asset?.texture) applyInvitationPhoto(insideRightMat, asset.texture);
@@ -648,12 +661,15 @@ export function createInvitationCard(config) {
       coverPivot.rotation.y = -eased * (Math.PI * 0.78);
     },
     /**
-     * Flip Page 1 leaf open to the left (0 = showing Page 1, 1 = opened onto Page 2 Jungle).
+     * Flip Page 1 leaf open to the left (0 = showing Page 1, 1 = opened onto Page 2 Haldi).
      */
     setPage2FlipProgress(t) {
       const clamped = Math.min(1, Math.max(0, t));
       const eased = easeInOutCubic(clamped);
       pageLeafPivot.rotation.y = -eased * (Math.PI * 0.745);
+    },
+    setPage3FlipProgress(t) {
+      haldiLeafPivot.rotation.y = -easeInOutCubic(Math.min(1,Math.max(0,t))) * Math.PI * .72;
     },
     setOpacity(opacity) {
       for (const m of allMaterials) {

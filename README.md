@@ -2,7 +2,7 @@
 
 Live site: https://prathameshpatelmumbai.github.io/AR-WEDDING-QRscanner/
 
-The default experience uses MindAR 1.2.5 image tracking. The invitation's photo-textured 3D cover comes from `3dmodelfiles/invitation_card.glb`, copied unchanged to `public/models/cover.glb`. Its 45:35 aspect ratio is preserved; it opens on the existing spine to reveal the wedding scene and jungle chapter.
+The default experience uses MindAR 1.2.5 image tracking. The invitation's photo-textured 3D cover comes from `3dmodelfiles/invitation_card.glb`, copied unchanged to `public/models/cover.glb`. Its 45:35 aspect ratio is preserved; it opens on the existing spine to reveal three chapters: wedding, haldi, and jungle. Page one remains open for 15 seconds, followed by the haldi page for 15 seconds (page-turn animations are additional).
 
 ## Use the invitation
 
@@ -26,7 +26,7 @@ npm test
 npm run build
 ```
 
-Open `?demo=1` for a camera-free preview, or `?demo=1&step=page2` for the jungle. Desktop guests have a Preview in 3D link. The legacy QR tracker is available explicitly through `?tracker=qr&preview=mobile`; it is not the default.
+Open `?demo=1` for a camera-free preview, `?demo=1&step=page2` for the haldi setup, or `?demo=1&step=page3` for the jungle. Desktop guests have a Preview in 3D link. The legacy QR tracker is available explicitly through `?tracker=qr&preview=mobile`; it is not the default.
 
 Browser checks require `npx playwright install chromium`. With the development server on port 5173, run `node scripts/browser_checks.mjs`. Set `TEST_URL` to a production preview or deployed URL to test that build instead. Checks cover desktop artwork/QR, the loaded GLB, both chapters, camera-denial retry, actual MindAR matching against a synthetic camera stream, tracking loss/recovery and rescan. Screenshots are written to ignored `test-results/`. These checks do not replace physical Android/iPhone camera testing.
 
@@ -41,3 +41,5 @@ Run `npm run deploy` to build and publish a normal commit to the existing `gh-pa
 The pinned MindAR browser distribution is bundled locally, with its license and compatibility notes in `src/vendor/mindar/`. The runtime loads when AR starts. The adapter converts the complete scene from metres to MindAR target units using `1 / cardWidthMeters`, retains lights/materials, and disposes the camera and resize listener on shutdown. Startup failures restore a retryable permission screen.
 
 See `CREDITS.md` for asset attribution.
+
+The haldi page uses a real mesh scene in `src/ar/haldiScene.js`, inspired by the supplied yellow-and-ivory reference: floral curtain backdrop, sofa, brass urli and lanterns, and a separate arched easel sign reading “HALDI / Ceremony / 11 AM”. Static geometry is merged by material and flower petals are instanced to reduce draw calls.

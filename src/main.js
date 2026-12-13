@@ -953,7 +953,7 @@ class WeddingWebARApp {
       this._syncViewportProjection();
     }
 
-    const dtSec = Math.min((now - this.lastFrameMs) * 0.001, 0.1);
+    const dtSec = Math.max(0, (now - this.lastFrameMs) * 0.001);
     this.lastFrameMs = now;
 
     const usePersistentWorldAnchor = this.config.tracking?.persistentWorldAnchor !== false;
@@ -1089,9 +1089,11 @@ class WeddingWebARApp {
 
       if (demoStep === 'surface' && !this.worldAnchor && this.qrScannedForSurface) {
         this._updateSurfaceDetectionLoop(now);
+      } else if (demoStep === 'page3' && this.assetsReady && !this.stateMachine.hasStartedExperience) {
+        this.stateMachine.jumpToPage3();
       } else if (demoStep === 'page2' && this.assetsReady && !this.stateMachine.hasStartedExperience) {
         this.stateMachine.jumpToPage2();
-      } else if (demoStep !== 'surface' && demoStep !== 'page2' && this.assetsReady && !this.stateMachine.hasStartedExperience) {
+      } else if (demoStep !== 'surface' && demoStep !== 'page2' && demoStep !== 'page3' && this.assetsReady && !this.stateMachine.hasStartedExperience) {
         this.stateMachine.onTargetFound();
       }
 
@@ -1132,12 +1134,12 @@ class WeddingWebARApp {
       this.audio.playPopperBurst();
     }
 
-    if (nextState === AR_STATES.PAGE2_OPEN) {
+    if (nextState === AR_STATES.PAGE2_OPEN || nextState === AR_STATES.PAGE3_OPEN) {
       this.arScene.celebration.triggerBurst();
       this.audio.playCardOpenChime();
       this.audio.playPopperBurst();
       if (!this.isDemoMode) {
-        this.showToast('Chapter Two • Jungle Wildlife Celebration!', 3200);
+        this.showToast(nextState === AR_STATES.PAGE2_OPEN ? 'Haldi Ceremony • 11 AM' : 'Chapter Three • Jungle Celebration', 3200);
       }
     }
 

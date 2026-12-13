@@ -599,13 +599,14 @@ describe('High-Accuracy VIO 6DoF Tracking, Low-Latency IMU & Planar Surface Veri
     expect(locked.cameraWorldPos.length()).toBeLessThan(0.03);
   });
 
-  it('opens Page 2 automatically 20s after Page 1 opens and disappears wildlife after 10s', () => {
+  it('shows haldi and jungle after successive 15-second intervals, then settles wildlife', () => {
     const sm = new InvitationStateMachine({
       cardGrowDurationSec: 1.0,
       cardOpenDurationSec: 1.0,
       coupleRiseDurationSec: 1.0,
       celebrationDurationSec: 3.0,
-      page2DelaySec: 20.0,
+      page2DelaySec: 15,
+      page3DelaySec: 15,
       page2OpenDurationSec: 1.0,
       page2WildlifeDurationSec: 10.0,
     });
@@ -627,17 +628,26 @@ describe('High-Accuracy VIO 6DoF Tracking, Low-Latency IMU & Planar Surface Veri
     stepSec(2.25);
     expect(sm.state).toBe(AR_STATES.COUPLE_RISE);
 
-    // Advance 19.5s total since Page 1 opened -> still Page 1 ROTATE_LOOP
-    stepSec(19.5);
+    // Advance 14.5s total since Page 1 opened -> still Page 1 ROTATE_LOOP
+    stepSec(14.5);
     expect(sm.state).toBe(AR_STATES.ROTATE_LOOP);
 
-    // Pass 20.0s mark -> Page 2 automatically opens!
+    // Pass 15.0s mark -> Page 2 automatically opens!
     stepSec(0.75);
     expect(sm.state).toBe(AR_STATES.PAGE2_OPEN);
 
-    // Finish 1.0s Page 2 leaf flip -> PAGE2_ACTIVE (animals & birds running/flapping)
+    // Finish 1.0s Page 2 leaf flip -> PAGE2_ACTIVE (haldi setup)
     stepSec(1.1);
     expect(sm.state).toBe(AR_STATES.PAGE2_ACTIVE);
+
+    expect(sm.getSnapshot().page3FlipProgress).toBe(0);
+    expect(sm.getSnapshot().wildlifeElapsedSec).toBe(0);
+    stepSec(14.5);
+    expect(sm.state).toBe(AR_STATES.PAGE2_ACTIVE);
+    stepSec(.6);
+    expect(sm.state).toBe(AR_STATES.PAGE3_OPEN);
+    stepSec(1.1);
+    expect(sm.state).toBe(AR_STATES.PAGE3_ACTIVE);
 
     // Verify JungleScene runs Dog/Wolf/Lion/Fawn + Birds smoothly for 10s and hides them after 10s
     const jungle = new JungleScene({});
@@ -648,12 +658,12 @@ describe('High-Accuracy VIO 6DoF Tracking, Low-Latency IMU & Planar Surface Veri
     expect(jungle.animals.length).toBe(4);
     expect(jungle.birds.length).toBe(5);
 
-    // Advance 10.0s in PAGE2_ACTIVE -> transitions to PAGE2_SETTLED and wildlife disappears
+    // Advance 10.0s in PAGE3_ACTIVE -> transitions to PAGE3_SETTLED and wildlife disappears
     stepSec(10.1);
-    expect(sm.state).toBe(AR_STATES.PAGE2_SETTLED);
+    expect(sm.state).toBe(AR_STATES.PAGE3_SETTLED);
     const settledSnap = sm.getSnapshot();
     jungle.update(
-      settledSnap.page2FlipProgress,
+      settledSnap.page3FlipProgress,
       settledSnap.wildlifeElapsedSec,
       settledSnap.wildlifeDurationSec,
       38.0,

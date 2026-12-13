@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createInvitationCard } from './invitationCard.js';
 import { CelebrationEffects } from './celebrationEffects.js';
+import { createHaldiScene } from './haldiScene.js';
 import { JungleScene } from './jungleScene.js';
 import { createSeatedCouple } from './seatedCouple.js';
 import { createRitikaJeetStandee } from './page1Standee.js';
@@ -134,6 +135,8 @@ export class WeddingARScene {
     this.floatGroup.add(this.celebration.group);
 
     // Page 2 Jungle diorama (trees, rock, 4 running animals & 5 flapping birds)
+    this.haldiScene = createHaldiScene();
+    this.floatGroup.add(this.haldiScene.group);
     this.jungleScene = new JungleScene(config);
     this.floatGroup.add(this.jungleScene.group);
 
@@ -583,6 +586,8 @@ export class WeddingARScene {
     // Card hinge open & automatic Page 2 flip
     this.card.setOpenProgress(snapshot.openProgress);
     this.card.setPage2FlipProgress(snapshot.page2FlipProgress || 0);
+    this.card.setPage3FlipProgress(snapshot.page3FlipProgress || 0);
+    this.haldiScene.update(snapshot.page2FlipProgress || 0,snapshot.page3FlipProgress || 0,snapshot.opacity);
 
     // Couple springy pop-out rise from inside Page 1 (fades smoothly as Page 1 flips to Page 2)
     const coupleAlpha = opacity * (snapshot.page1CoupleOpacity ?? 1.0);
@@ -659,7 +664,7 @@ export class WeddingARScene {
 
     // Update Page 2 Jungle scenery + 10s running animals & flapping birds
     this.jungleScene.update(
-      snapshot.page2FlipProgress || 0,
+      snapshot.page3FlipProgress || 0,
       snapshot.wildlifeElapsedSec || 0,
       snapshot.wildlifeDurationSec || 10.0,
       timeSec,
@@ -702,6 +707,7 @@ export class WeddingARScene {
     this._reticleSweepGeo?.dispose();
     this._reticleSweepMat?.dispose();
     this.celebration.dispose();
+    this.haldiScene.dispose();
     this.jungleScene.dispose();
     this._shadowGeo.dispose();
     this._shadowMat.dispose();
