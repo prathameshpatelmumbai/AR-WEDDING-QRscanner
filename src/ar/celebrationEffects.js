@@ -90,11 +90,13 @@ export class CelebrationEffects {
     }
 
     // 4 perimeter popper cones positioned around the book pointing outward & upward in every direction
+    const hw = (this.config.qr?.cardWidthMeters ?? 0.148) * 0.5 + 0.004;
+    const hh = (this.config.qr?.cardHeightMeters ?? 0.113) * 0.5 - 0.002;
     const placements = [
-      { pos: [-0.056, -0.068, 0.010], rot: [-0.55, -0.35, -2.35] }, // bottom-left -> outward SW
-      { pos: [0.056, -0.068, 0.010], rot: [-0.55, 0.35, 2.35] },   // bottom-right -> outward SE
-      { pos: [-0.056, 0.068, 0.010], rot: [0.55, -0.35, -0.78] },  // top-left -> outward NW
-      { pos: [0.056, 0.068, 0.010], rot: [0.55, 0.35, 0.78] },     // top-right -> outward NE
+      { pos: [-hw, -hh, 0.010], rot: [-0.55, -0.35, -2.35] }, // bottom-left -> outward SW
+      { pos: [hw, -hh, 0.010], rot: [-0.55, 0.35, 2.35] },   // bottom-right -> outward SE
+      { pos: [-hw, hh, 0.010], rot: [0.55, -0.35, -0.78] },  // top-left -> outward NW
+      { pos: [hw, hh, 0.010], rot: [0.55, 0.35, 0.78] },     // top-right -> outward NE
     ];
 
     this.popperCones = placements.map((cfg) => {
@@ -280,11 +282,13 @@ export class CelebrationEffects {
     this.popperGroup.visible = true;
     this.auraGroup.visible = true;
 
+    const hw = (this.config.qr?.cardWidthMeters ?? 0.148) * 0.48;
+    const hh = (this.config.qr?.cardHeightMeters ?? 0.113) * 0.44;
     const origins = [
-      new THREE.Vector3(-0.048, -0.058, 0.016),
-      new THREE.Vector3(0.048, -0.058, 0.016),
-      new THREE.Vector3(-0.048, 0.058, 0.016),
-      new THREE.Vector3(0.048, 0.058, 0.016),
+      new THREE.Vector3(-hw, -hh, 0.016),
+      new THREE.Vector3(hw, -hh, 0.016),
+      new THREE.Vector3(-hw, hh, 0.016),
+      new THREE.Vector3(hw, hh, 0.016),
       new THREE.Vector3(0.0, 0.0, 0.022),
     ];
 

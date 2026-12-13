@@ -68,11 +68,15 @@ export class JungleScene {
     const mossMat = this._makeMat('#4E8C45', { roughness: 0.85 });
 
     // 4 stylized jungle trees placed cleanly near corners so middle meadow trail stays open
+    const cardW = this.config.qr?.cardWidthMeters ?? 0.148;
+    const cardH = this.config.qr?.cardHeightMeters ?? 0.113;
+    const tx = cardW * 0.34;
+    const ty = cardH * 0.34;
     const treeSpecs = [
-      { x: -0.036, y: 0.048, scale: 1.05, rotZ: 0.2 },
-      { x: 0.035, y: 0.044, scale: 0.95, rotZ: 1.4 },
-      { x: 0.036, y: -0.046, scale: 0.88, rotZ: 2.6 },
-      { x: -0.034, y: -0.048, scale: 0.82, rotZ: 0.9 },
+      { x: -tx, y: ty, scale: 1.05, rotZ: 0.2 },
+      { x: tx, y: ty * 0.92, scale: 0.95, rotZ: 1.4 },
+      { x: tx, y: -ty * 0.96, scale: 0.88, rotZ: 2.6 },
+      { x: -tx * 0.95, y: -ty, scale: 0.82, rotZ: 0.9 },
     ];
 
     for (const spec of treeSpecs) {
@@ -288,6 +292,11 @@ export class JungleScene {
   }
 
   _buildRunningAnimals() {
+    const cardW = this.config.qr?.cardWidthMeters ?? 0.148;
+    const cardH = this.config.qr?.cardHeightMeters ?? 0.113;
+    const sx = cardW / 0.148;
+    const sy = cardH / 0.113;
+
     this.animals = [
       {
         rig: this._createQuadruped({
@@ -298,8 +307,8 @@ export class JungleScene {
           tailStyle: 'curled',
           scale: 0.92,
         }),
-        rx: 0.029,
-        ry: 0.043,
+        rx: 0.041 * sx,
+        ry: 0.031 * sy,
         speed: 1.55,
         phase: 0.0,
         gaitHz: 11.5,
@@ -313,8 +322,8 @@ export class JungleScene {
           tailStyle: 'bushy',
           scale: 1.02,
         }),
-        rx: 0.032,
-        ry: 0.046,
+        rx: 0.045 * sx,
+        ry: 0.034 * sy,
         speed: -1.42,
         phase: 1.9,
         gaitHz: 10.5,
@@ -329,8 +338,8 @@ export class JungleScene {
           hasMane: true,
           scale: 1.15,
         }),
-        rx: 0.026,
-        ry: 0.037,
+        rx: 0.036 * sx,
+        ry: 0.027 * sy,
         speed: 1.28,
         phase: 3.4,
         gaitHz: 9.2,
@@ -344,8 +353,8 @@ export class JungleScene {
           tailStyle: 'bushy',
           scale: 0.96,
         }),
-        rx: 0.034,
-        ry: 0.048,
+        rx: 0.048 * sx,
+        ry: 0.036 * sy,
         speed: -1.65,
         phase: 4.8,
         gaitHz: 12.2,

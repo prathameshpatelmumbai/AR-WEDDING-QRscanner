@@ -25,6 +25,7 @@ export class AssetPreloader {
     }
 
     this.assets = {
+      cover: null,
       groom: null,
       bride: null,
       popper: null,
@@ -39,6 +40,7 @@ export class AssetPreloader {
 
     const displayMode = this.config.models?.coupleDisplayMode || 'models';
     const cutoutUrl = this.config.models?.coupleCutout;
+    const coverUrl = this.config.models?.cover;
     const entries =
       displayMode === 'cutout' && cutoutUrl
         ? [
@@ -50,6 +52,10 @@ export class AssetPreloader {
             ['bride', this.config.models?.bride || './models/bride.glb', 'glb'],
             ['popper', this.config.models?.popper || './models/popper.glb', 'glb'],
           ];
+
+    if (coverUrl) {
+      entries.push(['cover', coverUrl, 'raw-glb']);
+    }
 
     const progressMap = Object.fromEntries(entries.map(([key]) => [key, 0]));
     const report = () => {
@@ -68,7 +74,9 @@ export class AssetPreloader {
           const asset =
             kind === 'texture'
               ? await this._loadCutoutTexture(url, onAssetProgress)
-              : await this._loadNormalizedGLB(url, onAssetProgress);
+              : await this._loadNormalizedGLB(url, onAssetProgress, {
+                  normalizeHeight: kind !== 'raw-glb',
+                });
           this.assets[key] = asset;
           progressMap[key] = 1;
           report();
@@ -90,7 +98,7 @@ export class AssetPreloader {
     return this.loadingPromise;
   }
 
-  _loadNormalizedGLB(url, onProgress) {
+  _loadNormalizedGLB(url, onProgress, { normalizeHeight = true } = {}) {
     return new Promise((resolve, reject) => {
       this.gltfLoader.load(
         url,
@@ -108,7 +116,7 @@ export class AssetPreloader {
                 mat.transparent = mat.transparent || mat.opacity < 1.0;
                 mat.userData.baseOpacity = mat.opacity ?? 1.0;
                 // Keep soft warm doll-like surface feel
-                if (typeof mat.envMapIntensity === 'number') {
+                if (normalizeHeight && typeof mat.envMapIntensity === 'number') {
                   mat.envMapIntensity = 0.9;
                 }
                 materials.push(mat);
@@ -116,24 +124,28 @@ export class AssetPreloader {
             }
           });
 
-          // Normalize bounding height to 1.0 meter, feet seated at y = 0
-          const box = new THREE.Box3().setFromObject(root);
-          const size = new THREE.Vector3();
-          const center = new THREE.Vector3();
-          box.getSize(size);
-          box.getCenter(center);
+          let sceneRoot = root;
+          if (normalizeHeight) {
+            // Normalize bounding height to 1.0 meter, feet seated at y = 0
+            const box = new THREE.Box3().setFromObject(root);
+            const size = new THREE.Vector3();
+            const center = new THREE.Vector3();
+            box.getSize(size);
+            box.getCenter(center);
 
-          const height = Math.max(size.y, 1e-4);
-          const normScale = 1.0 / height;
+            const height = Math.max(size.y, 1e-4);
+            const normScale = 1.0 / height;
 
-          const wrapper = new THREE.Group();
-          root.scale.multiplyScalar(normScale);
-          root.position.set(
-            -center.x * normScale,
-            -box.min.y * normScale,
-            -center.z * normScale
-          );
-          wrapper.add(root);
+            const wrapper = new THREE.Group();
+            root.scale.multiplyScalar(normScale);
+            root.position.set(
+              -center.x * normScale,
+              -box.min.y * normScale,
+              -center.z * normScale
+            );
+            wrapper.add(root);
+            sceneRoot = wrapper;
+          }
 
           let mixer = null;
           if (gltf.animations && gltf.animations.length > 0) {
@@ -143,7 +155,7 @@ export class AssetPreloader {
           }
 
           resolve({
-            scene: wrapper,
+            scene: sceneRoot,
             innerRoot: root,
             mixer,
             animations: gltf.animations || [],
@@ -151,7 +163,11 @@ export class AssetPreloader {
             setOpacity(alpha) {
               for (const mat of materials) {
                 const base = mat.userData.baseOpacity ?? 1.0;
-                mat.transparent = alpha < 0.99 || base < 1.0;
+                const nextTrans = alpha < 0.99 || base < 1.0;
+                if (mat.transparent !== nextTrans) {
+                  mat.transparent = nextTrans;
+                  mat.needsUpdate = true;
+                }
                 mat.opacity = base * alpha;
               }
             },

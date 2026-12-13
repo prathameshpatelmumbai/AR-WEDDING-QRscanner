@@ -115,7 +115,7 @@ function wrapTextLines(ctx, text, maxWidth) {
   return lines;
 }
 
-function createCanvas(w = 720, h = 1008) {
+function createCanvas(w = 1008, h = 768) {
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
@@ -123,8 +123,8 @@ function createCanvas(w = 720, h = 1008) {
 }
 
 function makeFrontCoverTextures(config) {
-  const w = 720;
-  const h = 1008;
+  const w = 1008;
+  const h = 768;
   const { canvas, ctx } = createCanvas(w, h);
   const { canvas: metalCanvas, ctx: mCtx } = createCanvas(w, h);
 
@@ -134,7 +134,7 @@ function makeFrontCoverTextures(config) {
   const brightGold = config.colors?.brightGold || '#FFD97D';
 
   // Rich radial velvet gradient
-  const grad = ctx.createRadialGradient(w * 0.5, h * 0.45, 40, w * 0.5, h * 0.5, h * 0.65);
+  const grad = ctx.createRadialGradient(w * 0.5, h * 0.45, 40, w * 0.5, h * 0.5, w * 0.6);
   grad.addColorStop(0, maroon);
   grad.addColorStop(1, deepMaroon);
   ctx.fillStyle = grad;
@@ -159,13 +159,13 @@ function makeFrontCoverTextures(config) {
   drawCornerFlourishes(mCtx, w, h, 46, '#ffffff');
 
   // Grand center mandala
-  drawMandala(ctx, w * 0.5, h * 0.44, 215, gold, 0.34, 16);
-  drawMandala(mCtx, w * 0.5, h * 0.44, 215, '#d0d0d0', 0.45, 16);
+  drawMandala(ctx, w * 0.5, h * 0.44, 175, gold, 0.34, 16);
+  drawMandala(mCtx, w * 0.5, h * 0.44, 175, '#d0d0d0', 0.45, 16);
 
   // Gold monogram crest circle
   ctx.save();
   ctx.beginPath();
-  ctx.arc(w * 0.5, h * 0.44, 112, 0, Math.PI * 2);
+  ctx.arc(w * 0.5, h * 0.44, 92, 0, Math.PI * 2);
   ctx.fillStyle = deepMaroon;
   ctx.fill();
   ctx.lineWidth = 5;
@@ -173,7 +173,7 @@ function makeFrontCoverTextures(config) {
   ctx.stroke();
 
   mCtx.beginPath();
-  mCtx.arc(w * 0.5, h * 0.44, 112, 0, Math.PI * 2);
+  mCtx.arc(w * 0.5, h * 0.44, 92, 0, Math.PI * 2);
   mCtx.lineWidth = 5;
   mCtx.strokeStyle = '#ffffff';
   mCtx.stroke();
@@ -183,30 +183,30 @@ function makeFrontCoverTextures(config) {
   ctx.textAlign = 'center';
   ctx.fillStyle = brightGold;
   ctx.font = '600 28px Georgia, "Times New Roman", serif';
-  ctx.fillText(config.couple?.blessing || '॥ श्री गणेशाय नमः ॥', w * 0.5, 128);
+  ctx.fillText(config.couple?.blessing || '॥ श्री गणेशाय नमः ॥', w * 0.5, 108);
 
   // Monogram initials
   ctx.fillStyle = brightGold;
-  ctx.font = 'bold 64px Georgia, "Times New Roman", serif';
-  ctx.fillText(config.couple?.monogram || 'A & M', w * 0.5, h * 0.462);
+  ctx.font = 'bold 56px Georgia, "Times New Roman", serif';
+  ctx.fillText(config.couple?.monogram || 'A & M', w * 0.5, h * 0.468);
 
   mCtx.textAlign = 'center';
   mCtx.fillStyle = '#ffffff';
-  mCtx.font = 'bold 64px Georgia, "Times New Roman", serif';
-  mCtx.fillText(config.couple?.monogram || 'A & M', w * 0.5, h * 0.462);
+  mCtx.font = 'bold 56px Georgia, "Times New Roman", serif';
+  mCtx.fillText(config.couple?.monogram || 'A & M', w * 0.5, h * 0.468);
 
   // Title below medallion
   ctx.fillStyle = '#FDE68A';
-  ctx.font = 'italic 34px Georgia, "Times New Roman", serif';
-  ctx.fillText('Shubh Vivah', w * 0.5, h * 0.72);
+  ctx.font = 'italic 32px Georgia, "Times New Roman", serif';
+  ctx.fillText('Shubh Vivah', w * 0.5, h * 0.74);
 
   ctx.fillStyle = '#E5B84B';
-  ctx.font = '500 22px system-ui, -apple-system, sans-serif';
-  ctx.fillText('WEDDING INVITATION', w * 0.5, h * 0.77);
+  ctx.font = '500 20px system-ui, -apple-system, sans-serif';
+  ctx.fillText('WEDDING INVITATION', w * 0.5, h * 0.80);
 
   ctx.fillStyle = 'rgba(255, 224, 150, 0.75)';
-  ctx.font = '400 18px system-ui, -apple-system, sans-serif';
-  ctx.fillText('TAP TO CELEBRATE • AR EXPERIENCE', w * 0.5, h - 76);
+  ctx.font = '400 17px system-ui, -apple-system, sans-serif';
+  ctx.fillText('TAP TO CELEBRATE • AR EXPERIENCE', w * 0.5, h - 62);
 
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
@@ -219,8 +219,8 @@ function makeFrontCoverTextures(config) {
 }
 
 function makeInsideLeftTexture(config) {
-  const w = 720;
-  const h = 1008;
+  const w = 1008;
+  const h = 768;
   const { canvas, ctx } = createCanvas(w, h);
 
   const maroon = config.colors?.maroon || '#6E0E24';
@@ -244,32 +244,32 @@ function makeInsideLeftTexture(config) {
   ctx.strokeRect(58, 58, w - 116, h - 116);
 
   drawCornerFlourishes(ctx, w, h, 64, maroon);
-  drawMandala(ctx, w * 0.5, h * 0.42, 185, gold, 0.35, 16);
-  drawMandala(ctx, w * 0.5, h * 0.42, 120, maroon, 0.25, 12);
+  drawMandala(ctx, w * 0.5, h * 0.42, 155, gold, 0.35, 16);
+  drawMandala(ctx, w * 0.5, h * 0.42, 100, maroon, 0.25, 12);
 
   ctx.textAlign = 'center';
   ctx.fillStyle = maroon;
-  ctx.font = '600 30px Georgia, serif';
-  ctx.fillText(config.couple?.blessing || '॥ श्री गणेशाय नमः ॥', w * 0.5, 155);
+  ctx.font = '600 28px Georgia, serif';
+  ctx.fillText(config.couple?.blessing || '॥ श्री गणेशाय नमः ॥', w * 0.5, 128);
 
   ctx.fillStyle = '#7C2D12';
-  ctx.font = 'italic 26px Georgia, serif';
+  ctx.font = 'italic 24px Georgia, serif';
   const blessingQuote = [
     'Two hearts, two families,',
     'one sacred bond of love',
     'and eternal togetherness.',
   ];
   blessingQuote.forEach((line, idx) => {
-    ctx.fillText(line, w * 0.5, 675 + idx * 42);
+    ctx.fillText(line, w * 0.5, 535 + idx * 36);
   });
 
   ctx.fillStyle = maroon;
-  ctx.font = 'bold 42px Georgia, serif';
-  ctx.fillText(config.couple?.monogram || 'A & M', w * 0.5, 435);
+  ctx.font = 'bold 40px Georgia, serif';
+  ctx.fillText(config.couple?.monogram || 'A & M', w * 0.5, h * 0.44);
 
   ctx.fillStyle = '#92400E';
-  ctx.font = '500 22px system-ui, sans-serif';
-  ctx.fillText(config.event?.rsvpNote || 'With Love & Warm Regards', w * 0.5, h - 110);
+  ctx.font = '500 21px system-ui, sans-serif';
+  ctx.fillText(config.event?.rsvpNote || 'With Love & Warm Regards', w * 0.5, h - 82);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -278,8 +278,8 @@ function makeInsideLeftTexture(config) {
 }
 
 function makeInsideRightTextures(config) {
-  const w = 720;
-  const h = 1008;
+  const w = 1008;
+  const h = 768;
   const { canvas, ctx } = createCanvas(w, h);
   const { canvas: metalCanvas, ctx: mCtx } = createCanvas(w, h);
 
@@ -312,24 +312,24 @@ function makeInsideRightTextures(config) {
 
   drawCornerFlourishes(ctx, w, h, 64, gold);
   drawCornerFlourishes(mCtx, w, h, 64, '#ffffff');
-  drawMandala(ctx, w * 0.5, h * 0.50, 225, gold, 0.16, 16);
+  drawMandala(ctx, w * 0.5, h * 0.50, 200, gold, 0.16, 16);
 
   ctx.textAlign = 'center';
 
   // Header
   ctx.fillStyle = maroon;
   ctx.font = '600 22px system-ui, sans-serif';
-  ctx.fillText((config.couple?.subtitle || 'Together with their families').toUpperCase(), w * 0.5, 130);
+  ctx.fillText((config.couple?.subtitle || 'Together with their families').toUpperCase(), w * 0.5, 110);
 
   ctx.fillStyle = '#6B2D36';
-  ctx.font = 'italic 23px Georgia, serif';
+  ctx.font = 'italic 22px Georgia, serif';
   const inviteLines = wrapTextLines(
     ctx,
     config.couple?.invitationLine || 'Request the honour of your presence at the wedding celebration of',
-    w - 170
+    w - 220
   );
   inviteLines.forEach((line, idx) => {
-    ctx.fillText(line, w * 0.5, 178 + idx * 32);
+    ctx.fillText(line, w * 0.5, 148 + idx * 30);
   });
 
   // Couple Names (hero typography)
@@ -337,60 +337,60 @@ function makeInsideRightTextures(config) {
   const bride = config.couple?.brideName || 'Meera';
 
   ctx.fillStyle = maroon;
-  ctx.font = 'bold 74px Georgia, "Times New Roman", serif';
-  ctx.fillText(groom, w * 0.5, 330);
+  ctx.font = 'bold 64px Georgia, "Times New Roman", serif';
+  ctx.fillText(groom, w * 0.5, 266);
 
   ctx.fillStyle = gold;
-  ctx.font = 'italic 46px Georgia, serif';
-  ctx.fillText('&', w * 0.5, 392);
+  ctx.font = 'italic 40px Georgia, serif';
+  ctx.fillText('&', w * 0.5, 316);
 
   ctx.fillStyle = maroon;
-  ctx.font = 'bold 74px Georgia, "Times New Roman", serif';
-  ctx.fillText(bride, w * 0.5, 465);
+  ctx.font = 'bold 64px Georgia, "Times New Roman", serif';
+  ctx.fillText(bride, w * 0.5, 374);
 
   // Shimmer on names
   mCtx.textAlign = 'center';
   mCtx.fillStyle = '#c8c8c8';
-  mCtx.font = 'bold 74px Georgia, "Times New Roman", serif';
-  mCtx.fillText(groom, w * 0.5, 330);
-  mCtx.fillText(bride, w * 0.5, 465);
+  mCtx.font = 'bold 64px Georgia, "Times New Roman", serif';
+  mCtx.fillText(groom, w * 0.5, 266);
+  mCtx.fillText(bride, w * 0.5, 374);
 
   // Ornamental gold divider
   ctx.strokeStyle = gold;
   ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.moveTo(150, 515);
-  ctx.lineTo(w - 150, 515);
+  ctx.moveTo(220, 412);
+  ctx.lineTo(w - 220, 412);
   ctx.stroke();
 
   // Event Date & Time
   ctx.fillStyle = '#4A0E1B';
-  ctx.font = 'bold 31px Georgia, serif';
-  ctx.fillText(config.event?.date || 'Saturday, 12 December 2026', w * 0.5, 585);
+  ctx.font = 'bold 29px Georgia, serif';
+  ctx.fillText(config.event?.date || 'Saturday, 12 December 2026', w * 0.5, 458);
 
   ctx.fillStyle = '#7C2D12';
-  ctx.font = '500 24px system-ui, sans-serif';
-  ctx.fillText(config.event?.time || '6:30 PM Onwards • Baraat & Pheras', w * 0.5, 632);
+  ctx.font = '500 22px system-ui, sans-serif';
+  ctx.fillText(config.event?.time || '6:30 PM Onwards • Baraat & Pheras', w * 0.5, 496);
 
   // Venue Box
   ctx.fillStyle = 'rgba(110, 14, 36, 0.06)';
-  ctx.fillRect(104, 678, w - 208, 175);
+  ctx.fillRect(150, 526, w - 300, 126);
   ctx.strokeStyle = gold;
   ctx.lineWidth = 2;
-  ctx.strokeRect(104, 678, w - 208, 175);
+  ctx.strokeRect(150, 526, w - 300, 126);
 
   ctx.fillStyle = maroon;
-  ctx.font = 'bold 30px Georgia, serif';
-  ctx.fillText(config.event?.venue || 'The Royal Rajwada Palace', w * 0.5, 742);
+  ctx.font = 'bold 28px Georgia, serif';
+  ctx.fillText(config.event?.venue || 'The Royal Rajwada Palace', w * 0.5, 578);
 
   ctx.fillStyle = '#5C1B26';
-  ctx.font = '500 25px system-ui, sans-serif';
-  ctx.fillText(config.event?.city || 'Udaipur, Rajasthan', w * 0.5, 795);
+  ctx.font = '500 23px system-ui, sans-serif';
+  ctx.fillText(config.event?.city || 'Udaipur, Rajasthan', w * 0.5, 622);
 
   // Footer
   ctx.fillStyle = '#92400E';
-  ctx.font = 'italic 22px Georgia, serif';
-  ctx.fillText('Warmest welcome awaits you', w * 0.5, h - 85);
+  ctx.font = 'italic 21px Georgia, serif';
+  ctx.fillText('Warmest welcome awaits you', w * 0.5, h - 76);
 
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
@@ -406,9 +406,9 @@ function makePage2JungleTextures(config) {
   const gold = config.colors?.gold || '#E5B84B';
   const brightGold = config.colors?.brightGold || '#FFD97D';
 
-  // Left spread (seen on the left leaf when Page 1 turns open) - lightweight 512x724 canvas
-  const w = 512;
-  const h = 724;
+  // Left spread (seen on the left leaf when Page 1 turns open) - lightweight 720x550 landscape canvas
+  const w = 720;
+  const h = 550;
   const leftC = document.createElement('canvas');
   leftC.width = w;
   leftC.height = h;
@@ -428,21 +428,21 @@ function makePage2JungleTextures(config) {
   lctx.strokeRect(30, 30, w - 60, h - 60);
 
   drawCornerFlourishes(lctx, w, h, 36, '#2F6F4E');
-  drawMandala(lctx, w * 0.5, h * 0.44, 130, '#2F6F4E', 0.14, 16);
+  drawMandala(lctx, w * 0.5, h * 0.44, 118, '#2F6F4E', 0.14, 16);
 
   lctx.textAlign = 'center';
   lctx.fillStyle = '#1E5138';
   lctx.font = 'bold 28px Georgia, serif';
-  lctx.fillText('Wilderness Blessing', w * 0.5, 220);
+  lctx.fillText('Wilderness Blessing', w * 0.5, 162);
 
   lctx.fillStyle = '#5B432C';
   lctx.font = 'italic 20px Georgia, serif';
-  lctx.fillText('Forest spirits, joyful birds &', w * 0.5, 420);
-  lctx.fillText('untamed nature celebrate with us', w * 0.5, 452);
+  lctx.fillText('Forest spirits, joyful birds &', w * 0.5, 336);
+  lctx.fillText('untamed nature celebrate with us', w * 0.5, 368);
 
   lctx.fillStyle = gold;
   lctx.font = 'bold 24px Georgia, serif';
-  lctx.fillText('✦  Chapter Two  ✦', w * 0.5, 560);
+  lctx.fillText('✦  Chapter Two  ✦', w * 0.5, 456);
 
   // Right base meadow (Jungle 3D scene ground plane revealed under Page 1)
   const rightC = document.createElement('canvas');
@@ -450,7 +450,7 @@ function makePage2JungleTextures(config) {
   rightC.height = h;
   const rctx = rightC.getContext('2d');
 
-  const meadowGrad = rctx.createRadialGradient(w * 0.5, h * 0.52, 24, w * 0.5, h * 0.5, w * 0.85);
+  const meadowGrad = rctx.createRadialGradient(w * 0.5, h * 0.52, 24, w * 0.5, h * 0.5, w * 0.65);
   meadowGrad.addColorStop(0, '#5A8F49');
   meadowGrad.addColorStop(0.55, '#3E6E3B');
   meadowGrad.addColorStop(1, '#254727');
@@ -462,13 +462,13 @@ function makePage2JungleTextures(config) {
   rctx.strokeStyle = 'rgba(196, 164, 112, 0.55)';
   rctx.lineWidth = 42;
   rctx.beginPath();
-  rctx.ellipse(w * 0.52, h * 0.54, w * 0.28, h * 0.31, 0.08, 0, Math.PI * 2);
+  rctx.ellipse(w * 0.52, h * 0.52, w * 0.30, h * 0.30, 0.08, 0, Math.PI * 2);
   rctx.stroke();
 
   rctx.strokeStyle = 'rgba(222, 194, 142, 0.35)';
   rctx.lineWidth = 18;
   rctx.beginPath();
-  rctx.ellipse(w * 0.52, h * 0.54, w * 0.28, h * 0.31, 0.08, 0, Math.PI * 2);
+  rctx.ellipse(w * 0.52, h * 0.52, w * 0.30, h * 0.30, 0.08, 0, Math.PI * 2);
   rctx.stroke();
   rctx.restore();
 
@@ -486,13 +486,14 @@ function makePage2JungleTextures(config) {
 }
 
 /**
- * Create a hinged two-page A5 portrait Indian Wedding Invitation Book:
+ * Create a hinged two-page landscape Indian Wedding Invitation Book:
+ * - Cover uses the custom 3D GLB model when attached (with fallback cover until loaded)
  * - Cover opens to reveal Page 1 (couple & wedding details)
  * - Page 1 leaf hinges open after 20s to reveal Page 2 (Jungle Meadow)
  */
 export function createInvitationCard(config) {
-  const width = config.qr?.cardWidthMeters ?? 0.105;
-  const height = config.qr?.cardHeightMeters ?? 0.148;
+  const width = config.qr?.cardWidthMeters ?? 0.148;
+  const height = config.qr?.cardHeightMeters ?? 0.113;
   const thickness = 0.0020;
 
   const group = new THREE.Group();
@@ -647,11 +648,58 @@ export function createInvitationCard(config) {
   ];
   const allGeometries = [baseGeo, spineGeo, pageLeafGeo, coverGeo];
 
+  let attachedCoverAsset = null;
+  let coverHolder = null;
+
   return {
     group,
     coverPivot,
     pageLeafPivot,
     dimensions: { width, height, thickness },
+    /**
+     * Attach a loaded 3D GLB model as the front cover of the invitation card as-is,
+     * preserving its original aspect ratio and geometry while hinging cleanly at the spine.
+     */
+    attachCoverModel(coverAsset) {
+      if (!coverAsset || !coverAsset.scene || attachedCoverAsset === coverAsset) return;
+      attachedCoverAsset = coverAsset;
+
+      // Hide fallback procedural box cover so the custom 3D cover model is used as-is
+      coverMesh.visible = false;
+
+      if (coverHolder) {
+        coverPivot.remove(coverHolder);
+      }
+
+      coverHolder = new THREE.Group();
+      coverHolder.name = 'CoverGLBHolder';
+
+      const modelScene = coverAsset.scene;
+      // GLB coordinates: +X right, +Y up/relief, -Z top of card -> Rx(+90deg) maps to +X right, +Y top, +Z front
+      modelScene.rotation.set(Math.PI * 0.5, 0, 0);
+      coverHolder.add(modelScene);
+      coverHolder.updateMatrixWorld(true);
+
+      const box = new THREE.Box3().setFromObject(coverHolder);
+      const size = new THREE.Vector3();
+      box.getSize(size);
+
+      const uniformScale = width / Math.max(size.x, 1e-4);
+      coverHolder.scale.setScalar(uniformScale);
+      coverHolder.updateMatrixWorld(true);
+
+      const scaledBox = new THREE.Box3().setFromObject(coverHolder);
+      const scaledCenter = new THREE.Vector3();
+      scaledBox.getCenter(scaledCenter);
+
+      // Align left edge flush with spine hinge (x = 0), centered vertically (y = 0), bottom flush at z = 0
+      coverHolder.position.set(
+        -scaledBox.min.x,
+        -scaledCenter.y,
+        -scaledBox.min.z
+      );
+      coverPivot.add(coverHolder);
+    },
     /**
      * Set cover opening progress (0 = closed, 1 = opened ~140 degrees like a book).
      */
@@ -673,8 +721,14 @@ export function createInvitationCard(config) {
       for (const m of allMaterials) {
         m.opacity = opacity;
       }
+      attachedCoverAsset?.setOpacity?.(opacity);
     },
     dispose() {
+      if (coverHolder) {
+        coverPivot.remove(coverHolder);
+        coverHolder = null;
+      }
+      attachedCoverAsset = null;
       for (const g of allGeometries) g.dispose();
       for (const m of allMaterials) m.dispose();
       for (const tex of allTextures) tex.dispose();

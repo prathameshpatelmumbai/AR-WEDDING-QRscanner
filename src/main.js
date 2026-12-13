@@ -164,6 +164,7 @@ class WeddingWebARApp {
       this.audio.unlock();
       this.arScene.celebration.reset();
       this.stateMachine.replay();
+      if (this.mindarCtrl && !this.mindarCtrl.targetVisible) this.stateMachine.onTargetLost();
       this.audio.playCardOpenChime();
     });
     this.btnRescanEl?.addEventListener('click', () => {
@@ -215,9 +216,10 @@ class WeddingWebARApp {
     };
     window.addEventListener('resize', updateOrientationWarn);
     window.addEventListener('pagehide', () => this.dispose());
+    window.addEventListener('pageshow', event => { if (event.persisted) window.location.reload(); });
 
     // Begin preloading 3D GLB assets immediately even while waiting for user tap
-    this._startAssetPreload();
+    this.assetsPromise = this._startAssetPreload();
 
     // If demo mode requested via ?demo=1, auto-start virtual QR verification
     if (this.isDemoMode) {
@@ -227,7 +229,7 @@ class WeddingWebARApp {
 
   _startAssetPreload() {
     this.preloadWrapEl.classList.remove('hidden');
-    this.preloader
+    return this.preloader
       .preloadAll((progress) => {
         const pct = Math.round(progress * 100);
         this.preloadFillEl.style.width = `${pct}%`;
@@ -275,7 +277,7 @@ class WeddingWebARApp {
       this.config.tracking?.mode === 'mindar' ||
       this.config.tracking?.mindar?.enabled === true;
 
-    if (useMindAR && !this.isDemoMode) {
+    if (useMindAR && this.params.get('tracker') !== 'qr' && !this.isDemoMode) {
       await this._startMindARFallback();
       return;
     }
@@ -322,7 +324,10 @@ class WeddingWebARApp {
 
   async _startMindARFallback() {
     try {
+      await this.assetsPromise;
+      this.lastFrameMs = performance.now();
       this.permScreenEl.classList.add('hidden');
+      this.videoEl.classList.add('hidden');
       this.mindarContainerEl.classList.remove('hidden');
       this.scanOverlayEl.classList.remove('hidden');
       this.stateMachine.onCameraReady();
@@ -336,6 +341,7 @@ class WeddingWebARApp {
           this.stateMachine.onTargetLost();
         },
         onTick: () => {
+          if (this.mindarCtrl.targetVisible && this.assetsReady) this.stateMachine.onTargetFound();
           const now = performance.now();
           const dt = (now - this.lastFrameMs) * 0.001;
           this.lastFrameMs = now;
@@ -348,7 +354,15 @@ class WeddingWebARApp {
       });
       await this.mindarCtrl.start(this.arScene);
     } catch (err) {
-      this.showToast(`MindAR failed: ${err.message}`, 5000);
+      this.mindarCtrl?.stop();
+      this.mindarCtrl = null;
+      this.mindarContainerEl.classList.add('hidden');
+      this.scanOverlayEl.classList.add('hidden');
+      this.permScreenEl.classList.remove('hidden');
+      this.btnStartEl.disabled = false;
+      this.btnStartEl.textContent = 'Retry Camera';
+      this.permErrEl.textContent = err?.message || 'Camera access failed. Allow camera access in your browser, then retry.';
+      this.permErrEl.classList.remove('hidden');
     }
   }
 
@@ -768,6 +782,12 @@ class WeddingWebARApp {
   }
 
   rescanTarget() {
+    if (this.mindarCtrl) {
+      this.pinchCtrl?.reset();
+      this.arScene.celebration.reset();
+      this.stateMachine.resetToScanning();
+      return;
+    }
     this.worldAnchor = null;
     this.anchorLocked = false;
     this.qrScannedForSurface = false;

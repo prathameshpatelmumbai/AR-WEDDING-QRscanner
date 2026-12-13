@@ -1,7 +1,7 @@
 {
   "name": "Royal Wedding WebAR Invitation",
   "short_name": "Wedding AR",
-  "description": "6DoF QR-anchored Indian Wedding 3D Invitation Experience",
+  "description": "Image-tracked 3D wedding invitation with a custom invitation cover",
   "start_url": "./",
   "display": "standalone",
   "orientation": "portrait",

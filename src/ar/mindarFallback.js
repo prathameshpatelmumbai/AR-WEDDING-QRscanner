@@ -1,65 +1,79 @@
 import * as THREE from 'three';
 
-/**
- * Optional MindAR Image-Target fallback adapter behind config.tracking.mode === 'mindar'.
- * Lazily loads MindAR Three.js from CDN only if explicitly enabled in config.json.
- */
+// Artwork is the coordinate reference. Hide the anchor when it is lost,
+// rather than integrating estimated camera movement and accumulating drift.
 export class MindARFallbackController {
   constructor(containerEl, config, callbacks = {}) {
     this.containerEl = containerEl;
     this.config = config;
     this.callbacks = callbacks;
-    this.mindarThree = null;
     this.running = false;
+    this.targetVisible = false;
   }
 
   async start(arScene) {
-    const targetSrc = this.config.tracking?.mindar?.targetSrc || './targets/wedding-card.mind';
-    const { MindARThree } = await import(
-      /* @vite-ignore */
-      'https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-three.prod.js'
-    );
-
-    this.mindarThree = new MindARThree({
-      container: this.containerEl,
-      imageTargetSrc: targetSrc,
-      maxTrack: 1,
-      filterMinCF: 0.0005,
-      filterBeta: 0.001,
+    const targetSrc = this.config.tracking.mindar.targetSrc;
+    const response = await fetch(targetSrc);
+    if (!response.ok) throw new Error('The invitation tracking target could not be loaded.');
+    const { MindARThree } = await import('../vendor/mindar/mindar-image-three.prod.js');
+    this.arScene = arScene;
+    const mind = this.mindarThree = new MindARThree({
+      container: this.containerEl, imageTargetSrc: targetSrc, maxTrack: 1,
+      filterMinCF: 0.001, filterBeta: 0.01,
+      warmupTolerance: 5, missTolerance: 5,
+      uiLoading: 'no', uiScanning: 'no', uiError: 'no',
     });
-
-    const anchor = this.mindarThree.addAnchor(0);
-    anchor.onTargetFound = () => this.callbacks.onFound?.();
-    anchor.onTargetLost = () => this.callbacks.onLost?.();
-
-    // Reparent AR floating stage into MindAR anchor group (scaled to match target width)
-    const scaleToTarget = (this.config.qr?.cardWidthMeters ?? 0.15) / 0.15;
-    const wrapper = new THREE.Group();
-    wrapper.scale.setScalar(scaleToTarget * 6.5);
-    wrapper.add(arScene.pinchGroup);
-    anchor.group.add(wrapper);
-
-    await this.mindarThree.start();
+    this.anchor = mind.addAnchor(0);
+    this.anchor.onTargetFound = () => {
+      this.targetVisible = true;
+      this.callbacks.onFound?.();
+    };
+    this.anchor.onTargetLost = () => {
+      this.targetVisible = false;
+      this.callbacks.onLost?.();
+    };
+    // MindAR normalizes target width to one. Convert the complete scene
+    // (including lighting and shadows) from metres to target units once.
+    this.wrapper = new THREE.Group();
+    this.wrapper.scale.setScalar(1 / this.config.qr.cardWidthMeters);
+    this.wrapper.add(arScene.scene);
+    this.anchor.group.add(this.wrapper);
+    mind.scene.environment = arScene.scene.environment;
+    mind.scene.environmentIntensity = arScene.scene.environmentIntensity;
+    mind.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    mind.renderer.toneMapping = arScene.renderer.toneMapping;
+    mind.renderer.toneMappingExposure = arScene.renderer.toneMappingExposure;
+    mind.renderer.shadowMap.enabled = true;
+    mind.renderer.shadowMap.type = THREE.PCFShadowMap;
+    arScene.externalRenderer = true;
+    arScene.canvas.classList.add('hidden');
+    await mind.start();
     this.running = true;
-
-    const { renderer, scene, camera } = this.mindarThree;
-    renderer.setAnimationLoop(() => {
+    mind.renderer.setAnimationLoop(() => {
       if (!this.running) return;
       this.callbacks.onTick?.();
-      renderer.render(scene, camera);
+      mind.renderer.render(mind.scene, mind.camera);
     });
   }
 
   stop() {
     this.running = false;
-    if (this.mindarThree) {
-      try {
-        this.mindarThree.stop();
-        this.mindarThree.renderer.setAnimationLoop(null);
-      } catch {
-        // Ignore teardown issues
-      }
+    this.targetVisible = false;
+    const mind = this.mindarThree;
+    if (mind) {
+      mind.renderer.setAnimationLoop(null);
+      mind.controller?.stopProcessVideo();
+      mind.video?.srcObject?.getTracks().forEach(track => track.stop());
+      mind.video?.remove();
+      window.removeEventListener('resize', mind._boundResize);
+      mind.renderer.dispose();
+      this.wrapper?.remove(this.arScene.scene);
+      this.containerEl.replaceChildren();
       this.mindarThree = null;
+    }
+    if (this.arScene) {
+      this.arScene.externalRenderer = false;
+      this.arScene.canvas.classList.remove('hidden');
     }
   }
 }

@@ -629,3 +629,11 @@ body {
   color: rgba(253, 246, 227, 0.55);
   word-break: break-all;
 }
+
+.target-preview { display: block; width: min(100%, 320px); margin: 18px auto 0; border-radius: 8px; }
+.target-link { display: block; margin-top: 16px; color: var(--bright-gold); pointer-events: auto; }
+.desktop-fallback { overflow-y: auto; align-items: flex-start; }
+.desktop-card { margin: auto; }
+.mindar-container { overflow: hidden; isolation: isolate; }
+.mindar-container video { z-index: 0 !important; }
+.mindar-container canvas { z-index: 1; }

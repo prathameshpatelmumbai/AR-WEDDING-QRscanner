@@ -172,7 +172,9 @@ export class WeddingARScene {
     ctx.fillRect(0, 0, 256, 256);
 
     this._contactTex = new THREE.CanvasTexture(c);
-    this._contactGeo = new THREE.PlaneGeometry(0.145, 0.195);
+    const cardW = this.config.qr?.cardWidthMeters ?? 0.148;
+    const cardH = this.config.qr?.cardHeightMeters ?? 0.113;
+    this._contactGeo = new THREE.PlaneGeometry(cardW * 1.38, cardH * 1.38);
     this._contactMat = new THREE.MeshBasicMaterial({
       map: this._contactTex,
       transparent: true,
@@ -196,7 +198,7 @@ export class WeddingARScene {
     this.dirLight.shadow.mapSize.set(1024, 1024);
     this.dirLight.shadow.camera.near = 0.04;
     this.dirLight.shadow.camera.far = 2.2;
-    const d = 0.25;
+    const d = 0.28;
     this.dirLight.shadow.camera.left = -d;
     this.dirLight.shadow.camera.right = d;
     this.dirLight.shadow.camera.top = d;
@@ -223,6 +225,10 @@ export class WeddingARScene {
 
   attachModels(assets) {
     if (!assets) return;
+
+    if (assets.cover) {
+      this.card?.attachCoverModel?.(assets.cover);
+    }
 
     if (assets.coupleTexture && !this.coupleCutoutMesh) {
       const texInfo = assets.coupleTexture;
@@ -451,7 +457,7 @@ export class WeddingARScene {
     this.userRotationRad = 0;
     this.pinchGroup.rotation.z = 0;
     this.celebration.reset();
-    this.renderer.render(this.scene, this.camera);
+    if (!this.externalRenderer) this.renderer.render(this.scene, this.camera);
   }
 
   applyAnchorPose(position, quaternion) {
@@ -498,7 +504,7 @@ export class WeddingARScene {
     if (!snapshot.isVisible) {
       if (this.qrAnchorGroup.visible || this.surfaceReticleGroup.visible) {
         this.qrAnchorGroup.visible = false;
-        this.renderer.render(this.scene, this.camera);
+        if (!this.externalRenderer) this.renderer.render(this.scene, this.camera);
       }
       return;
     }
@@ -525,7 +531,8 @@ export class WeddingARScene {
       const baseScale = Math.min(1.05, growScale);
       const openWiden = 1.0 + 0.68 * snapshot.openProgress;
       this.contactShadowMesh.scale.set(baseScale * openWiden, baseScale, 1);
-      this.contactShadowMesh.position.x = -0.042 * snapshot.openProgress * baseScale;
+      const cardW = this.card?.dimensions?.width || 0.148;
+      this.contactShadowMesh.position.x = -cardW * 0.4 * snapshot.openProgress * baseScale;
       this._contactMat.opacity = 0.52 * Math.min(1, growScale) * opacity;
     }
 
@@ -607,7 +614,7 @@ export class WeddingARScene {
       this.renderer.shadowMap.needsUpdate = true;
     }
 
-    this.renderer.render(this.scene, this.camera);
+    if (!this.externalRenderer) this.renderer.render(this.scene, this.camera);
   }
 
   renderEmpty() {
@@ -617,7 +624,7 @@ export class WeddingARScene {
       this.renderer.shadowMap.needsUpdate = true;
     }
 
-    this.renderer.render(this.scene, this.camera);
+    if (!this.externalRenderer) this.renderer.render(this.scene, this.camera);
   }
 
   dispose() {

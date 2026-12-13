@@ -29,3 +29,8 @@ See `docs/BLENDER_MCP_GUIDE.md` for step-by-step instructions and exact prompts 
 | node-qrcode | QR code generation (build-time printable + desktop fallback) | MIT | https://github.com/soldair/node-qrcode |
 | Google Draco | 3D mesh compression decoder (`public/draco/`) | Apache-2.0 | https://github.com/google/draco |
 | MindAR (Optional Fallback) | Image-target tracking fallback behind `tracking.mode` flag | MIT | https://github.com/hiukim/mind-ar-js |
+
+## Custom invitation cover and image tracking
+- Cover: user's latest local invitation_card.glb from 3dmodelfiles, preserving embedded photographic artwork.
+- Tracking target: rectified invitation artwork from the same source, resized to the cover's 45:35 proportions.
+- MindAR 1.2.5 by hiukim, MIT: https://github.com/hiukim/mind-ar-js (vendored license in src/vendor/mindar/LICENSE).
