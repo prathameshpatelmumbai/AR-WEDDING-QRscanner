@@ -11,7 +11,11 @@ import {
 } from '../src/ar/poseEstimator.js';
 import { PoseSmoother } from '../src/ar/oneEuroFilter.js';
 import { AR_STATES, InvitationStateMachine } from '../src/ar/stateMachine.js';
-import { SurfaceDetector, computeHorizontalSurfacePose } from '../src/ar/surfaceDetector.js';
+import {
+  SurfaceDetector,
+  SurfacePlaneEstimator,
+  computeHorizontalSurfacePose,
+} from '../src/ar/surfaceDetector.js';
 import { PinchZoomController } from '../src/ui/pinchZoom.js';
 import { WorldOrientationTracker } from '../src/ar/gyroTracker.js';
 import { VisualMotionTracker } from '../src/ar/visualMotionTracker.js';
@@ -374,6 +378,62 @@ describe('Flat Surface Reticle, Tap Placement & 2-Finger Circular Rotation', () 
     }
     expect(res.ready).toBe(true);
     expect(res.reason).toBe('ready');
+  });
+
+  it('shrinks reticle in perspective on far rays and enlarges it on near rays via SurfacePlaneEstimator', () => {
+    const est = new SurfacePlaneEstimator({ defaultHeightMeters: 0.5 });
+    // QR rests 0.40 m down at ~55 deg tilt
+    const qTilt = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.96, 0, 0, 'YXZ'));
+    const qrLocalPos = new THREE.Vector3(0, 0, -0.45);
+    const calibratedH = est.calibrateFromQRPose(qrLocalPos, qTilt);
+    expect(calibratedH).toBeCloseTo(0.45 * Math.sin(0.96), 2);
+
+    // Steep look down near table -> closer hit distance -> larger projected reticle on screen
+    const qNear = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.35, 0, 0, 'YXZ'));
+    const nearPose = computeHorizontalSurfacePose(
+      qNear,
+      { surfaceY: est.surfaceY, cameraWorldPos: new THREE.Vector3(0, 0, 0) },
+      true
+    );
+
+    // Shallow aim further across table/floor -> larger hit distance -> smaller projected reticle on screen
+    const qFar = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.28, 0, 0, 'YXZ'));
+    const farPose = computeHorizontalSurfacePose(
+      qFar,
+      { surfaceY: est.surfaceY, cameraWorldPos: new THREE.Vector3(0, 0, 0) },
+      true
+    );
+
+    expect(farPose.hitDistance).toBeGreaterThan(nearPose.hitDistance * 2.5);
+
+    // Project a 0.22m square's width at near vs far pose in perspective camera
+    const cam = new THREE.PerspectiveCamera(62, 390 / 844, 0.02, 20);
+    cam.quaternion.copy(qNear);
+    cam.updateMatrixWorld();
+    const nearLeft = nearPose.position.clone().add(new THREE.Vector3(-0.11, 0, 0).applyQuaternion(nearPose.quaternion)).project(cam);
+    const nearRight = nearPose.position.clone().add(new THREE.Vector3(0.11, 0, 0).applyQuaternion(nearPose.quaternion)).project(cam);
+    const nearWidthNdc = Math.abs(nearRight.x - nearLeft.x);
+
+    cam.quaternion.copy(qFar);
+    cam.updateMatrixWorld();
+    const farLeft = farPose.position.clone().add(new THREE.Vector3(-0.11, 0, 0).applyQuaternion(farPose.quaternion)).project(cam);
+    const farRight = farPose.position.clone().add(new THREE.Vector3(0.11, 0, 0).applyQuaternion(farPose.quaternion)).project(cam);
+    const farWidthNdc = Math.abs(farRight.x - farLeft.x);
+
+    expect(nearWidthNdc).toBeGreaterThan(farWidthNdc * 2.5);
+
+    // Visual looming (>1) shrinks clearance (closer), <1 expands clearance (farther)
+    const hBefore = est.planeHeightMeters;
+    for (let i = 0; i < 6; i++) {
+      est.update({ downDot: 0.7, hasGyro: true, scaleFactor: 1.06, reason: 'scanning', dtSec: 0.05 });
+    }
+    const hCloser = est.planeHeightMeters;
+    expect(hCloser).toBeLessThan(hBefore * 0.85);
+
+    for (let i = 0; i < 12; i++) {
+      est.update({ downDot: 0.7, hasGyro: true, scaleFactor: 0.93, reason: 'scanning', dtSec: 0.05 });
+    }
+    expect(est.planeHeightMeters).toBeGreaterThan(hCloser * 1.35);
   });
 
   it('supports simultaneous 2-finger pinch resize and circular rotation across -PI/+PI seam', () => {

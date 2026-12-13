@@ -33,6 +33,13 @@ export class WorldOrientationTracker {
     this._delta = new THREE.Quaternion();
 
     this._onOrientation = this._onOrientation.bind(this);
+    this._onMotion = this._onMotion.bind(this);
+    this.motionListening = false;
+    this.hasLinearAccel = false;
+    this.lastMotionMs = 0;
+    this._linAccelVec = new THREE.Vector3();
+    this._linVelWorld = new THREE.Vector3();
+    this._linSpeedMps = 0;
   }
 
   /**
@@ -47,6 +54,10 @@ export class WorldOrientationTracker {
       if (!this.listening) {
         window.addEventListener('deviceorientation', this._onOrientation, { passive: true });
         this.listening = true;
+      }
+      if ('DeviceMotionEvent' in window && !this.motionListening) {
+        window.addEventListener('devicemotion', this._onMotion, { passive: true });
+        this.motionListening = true;
       }
       this.enabled = true;
       return true;
@@ -80,6 +91,53 @@ export class WorldOrientationTracker {
         ? window.screen?.orientation?.angle || window.orientation || 0
         : 0;
     this.feedOrientation(event.alpha, event.beta, event.gamma, orientDeg, performance.now());
+  }
+
+  _onMotion(event) {
+    const acc = event?.acceleration;
+    if (!acc || acc.x == null || acc.y == null || acc.z == null) return;
+    if (!Number.isFinite(acc.x) || !Number.isFinite(acc.y) || !Number.isFinite(acc.z)) return;
+    this.feedLinearAcceleration(acc.x, acc.y, acc.z, performance.now());
+  }
+
+  /**
+   * Short-window high-passed linear speed estimator from gravity-free DeviceMotion acceleration (m/s^2).
+   * Rapidly decays toward 0 to prevent double-integration drift while still exposing genuine translation bursts.
+   */
+  feedLinearAcceleration(ax, ay, az, nowMs = performance.now()) {
+    const dtSec = this.lastMotionMs > 0
+      ? THREE.MathUtils.clamp((nowMs - this.lastMotionMs) * 0.001, 0.005, 0.06)
+      : 0.016;
+    this.lastMotionMs = nowMs;
+    this.hasLinearAccel = true;
+
+    const mag = Math.hypot(ax, ay, az);
+    // Reject accelerometer sensor noise below deadband or violent shaking impacts
+    if (mag < 0.22 || mag > 14.0 || this.isShaking()) {
+      this._linVelWorld.multiplyScalar(0.78);
+    } else {
+      const scale = (mag - 0.22) / mag;
+      this._linAccelVec.set(ax * scale, ay * scale, az * scale);
+      if (this.hasReading) {
+        this._linAccelVec.applyQuaternion(this.smoothedQuat);
+      }
+      this._linVelWorld.multiplyScalar(0.88);
+      this._linVelWorld.addScaledVector(this._linAccelVec, dtSec);
+      if (this._linVelWorld.length() > 1.4) {
+        this._linVelWorld.setLength(1.4);
+      }
+    }
+    this._linSpeedMps = this._linSpeedMps * 0.65 + this._linVelWorld.length() * 0.35;
+  }
+
+  getLinearMotionEstimate(nowMs = performance.now()) {
+    if (!this.hasLinearAccel || nowMs - this.lastMotionMs > 250) {
+      return { valid: false, speedMps: 0 };
+    }
+    return {
+      valid: !this.isShaking() && this._linSpeedMps > 0.04,
+      speedMps: this._linSpeedMps,
+    };
   }
 
   feedOrientation(alphaDeg, betaDeg, gammaDeg, orientDeg = 0, nowMs = performance.now()) {
@@ -209,7 +267,12 @@ export class WorldOrientationTracker {
     if (this.listening && typeof window !== 'undefined') {
       window.removeEventListener('deviceorientation', this._onOrientation);
     }
+    if (this.motionListening && typeof window !== 'undefined') {
+      window.removeEventListener('devicemotion', this._onMotion);
+    }
     this.listening = false;
+    this.motionListening = false;
+    this.hasLinearAccel = false;
     this.enabled = false;
     this.hasReading = false;
   }

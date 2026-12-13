@@ -388,22 +388,35 @@ export class WeddingARScene {
       ctx.stroke();
     }
 
+    // Subtle 3x3 spatial anchor dots showing active plane tracking points (DEVAR/WebAR style)
+    const gridOffsets = [-0.28, 0, 0.28];
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+    for (const gy of gridOffsets) {
+      for (const gx of gridOffsets) {
+        if (gx === 0 && gy === 0) continue;
+        ctx.beginPath();
+        ctx.arc(size * 0.5 + gx * span, size * 0.5 + gy * span, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
     // Subtle inner center target ring & dot
     ctx.beginPath();
-    ctx.arc(size * 0.5, size * 0.5, 22, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-    ctx.lineWidth = 5;
+    ctx.arc(size * 0.5, size * 0.5, 24, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+    ctx.lineWidth = 6;
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.arc(size * 0.5, size * 0.5, 7, 0, Math.PI * 2);
+    ctx.arc(size * 0.5, size * 0.5, 8, 0, Math.PI * 2);
     ctx.fillStyle = '#ffffff';
     ctx.fill();
 
     this._reticleTex = new THREE.CanvasTexture(canvas);
     this._reticleTex.colorSpace = THREE.SRGBColorSpace;
 
-    this._reticleGeo = new THREE.PlaneGeometry(0.135, 0.135);
+    // 0.22m fixed physical world footprint so reticle naturally grows big when close and shrinks when far
+    this._reticleGeo = new THREE.PlaneGeometry(0.22, 0.22);
     this._reticleMat = new THREE.MeshBasicMaterial({
       map: this._reticleTex,
       color: new THREE.Color('#ffd97d'),
@@ -417,7 +430,7 @@ export class WeddingARScene {
     this.surfaceReticleGroup.add(this._reticleMesh);
 
     // Sweeping laser scan bar inside the square while searching for flat surface lock
-    this._reticleSweepGeo = new THREE.PlaneGeometry(0.11, 0.0035);
+    this._reticleSweepGeo = new THREE.PlaneGeometry(0.18, 0.0045);
     this._reticleSweepMat = new THREE.MeshBasicMaterial({
       color: new THREE.Color('#38bdf8'),
       transparent: true,
@@ -438,11 +451,11 @@ export class WeddingARScene {
     if (!visible) return;
 
     if (position) {
-      if (wasVisible) this.surfaceReticleGroup.position.lerp(position, 0.45);
+      if (wasVisible) this.surfaceReticleGroup.position.lerp(position, 0.34);
       else this.surfaceReticleGroup.position.copy(position);
     }
     if (quaternion) {
-      if (wasVisible) this.surfaceReticleGroup.quaternion.slerp(quaternion, 0.45).normalize();
+      if (wasVisible) this.surfaceReticleGroup.quaternion.slerp(quaternion, 0.34).normalize();
       else this.surfaceReticleGroup.quaternion.copy(quaternion);
     }
     this._reticleReady = Boolean(ready);
@@ -544,7 +557,7 @@ export class WeddingARScene {
         this.surfaceReticleGroup.scale.setScalar(pulse);
       } else {
         this.surfaceReticleGroup.scale.setScalar(1.0);
-        this._reticleSweepMesh.position.y = Math.sin(timeSec * 3.4) * 0.052;
+        this._reticleSweepMesh.position.y = Math.sin(timeSec * 3.4) * 0.085;
       }
     }
 

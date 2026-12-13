@@ -47,8 +47,9 @@ export class VisualMotionTracker {
     this._rawCamWorldPos = new THREE.Vector3(0, 0, 0);
     this.cameraWorldPos = new THREE.Vector3(0, 0, 0);
     this.posFilter = new OneEuroFilter3D(1.5, 14.0, 1.0);
-    this.maxWorkspaceRadius = 0.75;
+    this.maxWorkspaceRadius = 1.5;
     this.lastMeanLuma = 128;
+    this.lastScaleRatio = 1.0;
 
     this._euler = new THREE.Euler(0, 0, 0, 'YXZ');
     this._dq = new THREE.Quaternion();
@@ -371,7 +372,7 @@ export class VisualMotionTracker {
     const shiftMagPx = Math.hypot(meanRx, meanRy);
     const effRx = shiftMagPx < 0.16 ? 0 : meanRx;
     const effRy = shiftMagPx < 0.16 ? 0 : meanRy;
-    const Z = THREE.MathUtils.clamp(sceneDepthMeters, 0.24, 0.9);
+    const Z = THREE.MathUtils.clamp(sceneDepthMeters, 0.2, 2.4);
 
     const dCam = new THREE.Vector3(
       -(effRx * Z) / focalPx,
@@ -379,7 +380,7 @@ export class VisualMotionTracker {
       -Z * (1.0 - 1.0 / scaleRatio)
     );
 
-    return { dCam, inliers: inliers.length, spread };
+    return { dCam, inliers: inliers.length, spread, scaleRatio };
   }
 
   captureAnchorKeyframe(camQuat) {
@@ -408,6 +409,7 @@ export class VisualMotionTracker {
     this.pitchRad = 0;
     this.quat.identity();
     this.lastMeanLuma = 128;
+    this.lastScaleRatio = 1.0;
     this.lastSampleMs = 0;
     this.lastTrackMs = 0;
   }
@@ -475,6 +477,7 @@ export class VisualMotionTracker {
     const cx = this.w * 0.5;
     const cy = this.h * 0.5;
     let inlierCount = 0;
+    let stepScaleRatio = 1.0;
 
     if (hasGyro && cameraWorldQuat) {
       if (!this.prevGyroQuat) this.prevGyroQuat = cameraWorldQuat.clone();
@@ -495,8 +498,9 @@ export class VisualMotionTracker {
         );
         if (sim && sim.spread < 1.2) {
           inlierCount = sim.inliers;
+          stepScaleRatio = sim.scaleRatio ?? 1.0;
           const stepLen = sim.dCam.length();
-          if (stepLen > 0.075) sim.dCam.multiplyScalar(0.075 / stepLen);
+          if (stepLen > 0.1) sim.dCam.multiplyScalar(0.1 / stepLen);
           sim.dCam.applyQuaternion(cameraWorldQuat);
           this._rawCamWorldPos.add(sim.dCam);
         }
@@ -572,12 +576,14 @@ export class VisualMotionTracker {
 
     this.prevLuma.set(this.currLuma);
     this.prevCoarse.set(this.currCoarse);
+    this.lastScaleRatio = stepScaleRatio;
 
     return {
       quat: this.quat,
       cameraWorldPos: this.cameraWorldPos,
       inliers: inlierCount,
       meanLuma: this.lastMeanLuma,
+      scaleRatio: stepScaleRatio,
     };
   }
 

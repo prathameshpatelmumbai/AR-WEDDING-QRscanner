@@ -11,7 +11,7 @@ import { PoseSmoother } from './ar/oneEuroFilter.js';
 import { loadOpenCVAsync } from './ar/opencvLoader.js';
 import { WorldOrientationTracker } from './ar/gyroTracker.js';
 import { VisualMotionTracker } from './ar/visualMotionTracker.js';
-import { SurfaceDetector, computeHorizontalSurfacePose } from './ar/surfaceDetector.js';
+import { SurfaceDetector, SurfacePlaneEstimator, computeHorizontalSurfacePose } from './ar/surfaceDetector.js';
 import { AssetPreloader } from './ar/modelLoader.js';
 import { AudioManager } from './ar/audioManager.js';
 import { WeddingARScene } from './ar/arScene.js';
@@ -78,6 +78,7 @@ class WeddingWebARApp {
     this.gyro = new WorldOrientationTracker();
     this.visualTracker = new VisualMotionTracker();
     this.surfaceDetector = new SurfaceDetector();
+    this.surfaceEstimator = new SurfacePlaneEstimator();
 
     this.worldAnchor = null;
     this.anchorLocked = false;
@@ -579,11 +580,18 @@ class WeddingWebARApp {
     const requireSurfaceTap = this.config.tracking?.requireSurfaceTap !== false;
 
     if (usePersistentWorldAnchor && requireSurfaceTap) {
-      this.scannedSurfaceDistance = THREE.MathUtils.clamp(pose.position.length(), 0.28, 0.58);
+      this.scannedSurfaceDistance = THREE.MathUtils.clamp(pose.position.length(), 0.24, 1.4);
       if (!this.qrScannedForSurface && !this.stateMachine.hasStartedExperience) {
         this.qrScannedForSurface = true;
         this.trackedRoi = null;
         this.surfaceDetector.reset();
+        this.visualTracker.keyframePosReset();
+        if (this.gyro.hasReading) {
+          this.gyro.getCameraQuaternion(this._camWorldQuat);
+        } else {
+          this._camWorldQuat.copy(this.visualTracker.quat);
+        }
+        this.surfaceEstimator.calibrateFromQRPose(pose.position, this._camWorldQuat);
         this.stateMachine.enterSurfaceScan();
         this.showToast('QR verified! Aim at any flat surface', 2600);
       }
@@ -722,14 +730,19 @@ class WeddingWebARApp {
     const pct = Math.round(Math.max(0, Math.min(1, surf.confidence)) * 100);
     this.surfaceProgressFillEl.style.width = `${pct}%`;
 
+    const distTag =
+      typeof surf.hitDistance === 'number' && Number.isFinite(surf.hitDistance)
+        ? ` (${surf.hitDistance.toFixed(2)} m)`
+        : '';
+
     const msgMap = {
       dark: 'More light needed to detect flat surface',
       tilt: 'Tilt phone down toward any flat surface',
       edge: 'Center square away from table edges',
-      moving: 'Hold steady over table, bed, glass or book…',
+      moving: 'Move slowly over flat surface…',
       uneven: 'Aim directly over a flat, uncluttered surface',
-      scanning: 'Identifying flat surface…',
-      ready: 'Flat surface locked!',
+      scanning: `Detecting flat surface${distTag}…`,
+      ready: `Flat surface locked${distTag}!`,
     };
     this.surfaceInstructionEl.textContent = msgMap[surf.reason] || msgMap.scanning;
     this.surfaceHudCardEl?.classList.toggle('locked', surf.ready);
@@ -737,44 +750,103 @@ class WeddingWebARApp {
   }
 
   _updateSurfaceDetectionLoop(now) {
+    const fovDeg = this.config.tracking?.cameraFovDeg ?? 62;
+    let vioRes = null;
+
     if (this.gyro.hasReading) {
       this.gyro.getCameraQuaternion(this._camWorldQuat, now);
       this._hasGyroAlign = true;
       this._gyroAlignQuat.identity();
+      if (!this.isDemoMode) {
+        vioRes = this.visualTracker.trackFrame(
+          this.videoEl,
+          {
+            cameraWorldQuat: this._camWorldQuat,
+            hasGyro: true,
+            sceneDepthMeters: this.surfaceEstimator.lastHitDistance,
+            fovDeg,
+            isShaking: this.gyro.isShaking(),
+          },
+          now
+        );
+      }
     } else {
-      this.visualTracker.updateFromVideo(
+      vioRes = this.visualTracker.trackFrame(
         this.videoEl,
-        this.config.tracking?.cameraFovDeg ?? 62,
+        {
+          hasGyro: false,
+          sceneDepthMeters: this.surfaceEstimator.lastHitDistance,
+          fovDeg,
+        },
         now
       );
-      this._camWorldQuat.copy(this.visualTracker.quat);
+      this._camWorldQuat.copy(vioRes.quat);
       this._hasGyroAlign = false;
     }
 
-    this.arScene.setCameraWorldQuaternion(this._camWorldQuat);
+    const camPos = this.visualTracker.cameraWorldPos;
+    this.arScene.setCameraWorldPose(camPos, this._camWorldQuat);
 
-    const surfacePose = computeHorizontalSurfacePose(
+    const prelimPose = computeHorizontalSurfacePose(
       this._camWorldQuat,
-      this.scannedSurfaceDistance,
+      {
+        surfaceY: this.surfaceEstimator.surfaceY,
+        cameraWorldPos: camPos,
+        hitDistanceMeters: this.surfaceEstimator.lastHitDistance,
+      },
       this.gyro.hasReading
     );
+
     const surf = this.surfaceDetector.analyze(
       this.isDemoMode ? null : this.videoEl,
       {
         cameraWorldQuat: this._camWorldQuat,
         hasGyro: this.gyro.hasReading,
-        downDot: surfacePose.downDot,
+        downDot: prelimPose.downDot,
       },
       now
     );
+
+    const linEst =
+      this.gyro.hasReading && !this.isDemoMode
+        ? this.gyro.getLinearMotionEstimate(now)
+        : { valid: false, speedMps: 0 };
+    const focalPx =
+      this.intrinsics?.fy ?? (1280 * 0.5) / Math.tan(THREE.MathUtils.degToRad(fovDeg * 0.5));
+
+    const planeEst = this.surfaceEstimator.update({
+      downDot: prelimPose.downDot,
+      hasGyro: this.gyro.hasReading,
+      cameraWorldPos: camPos,
+      scaleFactor: surf.scaleFactor ?? 1.0,
+      vioScaleFactor: vioRes?.scaleRatio ?? 1.0,
+      meanShiftPx: surf.meanShiftPx ?? 0,
+      focalPx,
+      linearSpeedMps: linEst.valid ? linEst.speedMps : 0,
+      reason: surf.reason,
+      dtSec: surf.dtSec ?? 0.065,
+    });
+
+    const surfacePose = computeHorizontalSurfacePose(
+      this._camWorldQuat,
+      {
+        surfaceY: planeEst.surfaceY,
+        cameraWorldPos: camPos,
+        hitDistanceMeters: planeEst.hitDistance,
+      },
+      this.gyro.hasReading
+    );
+
     if (!this.isDemoMode && typeof surf.meanLuma === 'number') {
       this.arScene.adaptNaturalLighting(surf.meanLuma);
     }
 
+    // Store anchor relative to cameraWorldPos since confirmSurfacePlacement resets keyframe origin to (0,0,0)
     this.pendingSurfacePose = {
-      position: surfacePose.position,
+      position: surfacePose.position.clone().sub(camPos),
       quaternion: surfacePose.quaternion,
       anchoredWithGyro: this.gyro.hasReading,
+      hitDistance: surfacePose.hitDistance,
     };
 
     this.arScene.setSurfaceReticle({
@@ -785,7 +857,7 @@ class WeddingWebARApp {
       confidence: surf.confidence,
     });
     this.stateMachine.setSurfaceLocked(surf.ready);
-    this._updateSurfaceHud(surf);
+    this._updateSurfaceHud({ ...surf, hitDistance: surfacePose.hitDistance });
   }
 
   rescanTarget() {
@@ -810,6 +882,7 @@ class WeddingWebARApp {
     this.smoother.reset();
     this.visualTracker.reset();
     this.surfaceDetector.reset();
+    this.surfaceEstimator.reset();
     this.pinchCtrl?.reset();
     this.arScene.resetAnchor();
     this.stateMachine.resetToScanning();
@@ -1075,8 +1148,9 @@ class WeddingWebARApp {
 
     if (demoStep === 'surface') {
       this.qrScannedForSurface = true;
-      this.scannedSurfaceDistance = 0.36;
+      this.scannedSurfaceDistance = 0.45;
       this.surfaceDetector.reset();
+      this.surfaceEstimator.reset(0.45);
       this.stateMachine.enterSurfaceScan();
     } else {
       this.arScene.applyAnchorPose(demoPos, demoQuat);
