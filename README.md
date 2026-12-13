@@ -8,12 +8,12 @@ The default experience uses MindAR 1.2.5 image tracking. The invitation's photo-
 
 1. Open the live link on a phone and allow camera access.
 2. Point the AR camera at the invitation artwork, printed or displayed on another screen. The desktop page displays both the launch QR and the artwork.
-3. Keep the artwork visible. Move slowly in good, even lighting; avoid reflections, motion blur and covering the artwork.
+3. Allow motion access when prompted. Keep the artwork visible for the most accurate positioning. Move slowly in good, even lighting; avoid reflections, motion blur and covering the artwork.
 4. Pinch to resize, use two fingers to rotate, or select Replay / Rescan.
 
 The QR opens the website. The artwork—not the QR—provides the image-tracking coordinate reference. Download it at `targets/wedding-card.jpg`. Printing at a different size scales the experience with the target. The supplied target is a rectified reconstruction of the original photograph; use the downloadable artwork for repeatable matching. The original physical card can differ in cropped edges, relief and lighting.
 
-No browser tracker guarantees perfect fixation. This implementation follows the visible image target, hides the model after tracking loss, and resumes its animation after reacquisition. It does not claim markerless world tracking once the image is out of view. Decorative card bobbing and estimated world-position integration are disabled in the default mode.
+No browser tracker guarantees perfect fixation. This implementation follows the visible image target, retains the last confirmed anchor through tracking loss and continues the animation. Orientation sensors and background optical flow estimate camera motion during gaps; low-confidence frames retain the last estimate. Reacquisition blends back to the measured image pose over 0.3 seconds. This is not SLAM: translation, depth changes and long gaps can drift, especially without motion-sensor permission. The UI labels these intervals “Position estimated”. Rescan clears the saved anchor. Decorative card bobbing stays disabled. Set `tracking.continuity.enabled` to false to restore hide-on-loss behavior.
 
 The existing couple names, event details, couple cutout and jungle animation are retained. Customize them in `public/config.json`.
 

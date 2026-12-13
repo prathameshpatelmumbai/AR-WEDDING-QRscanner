@@ -164,7 +164,7 @@ class WeddingWebARApp {
       this.audio.unlock();
       this.arScene.celebration.reset();
       this.stateMachine.replay();
-      if (this.mindarCtrl && !this.mindarCtrl.targetVisible) this.stateMachine.onTargetLost();
+      if (this.mindarCtrl && !this.mindarCtrl.targetVisible && !this.config.tracking?.continuity?.enabled) this.stateMachine.onTargetLost();
       this.audio.playCardOpenChime();
     });
     this.btnRescanEl?.addEventListener('click', () => {
@@ -259,7 +259,7 @@ class WeddingWebARApp {
     // Synchronously trigger gesture-gated APIs BEFORE any await (critical for iOS Safari)
     if (!this.isDemoMode) {
       this.audio.unlock();
-      if (this.config.tracking?.useGyroDropoutSmoothing) {
+      if (this.config.tracking?.useGyroDropoutSmoothing || this.config.tracking?.continuity?.enabled) {
         this.gyro.requestAndStart().catch(() => {});
       }
     }
@@ -335,10 +335,16 @@ class WeddingWebARApp {
 
       this.mindarCtrl = new MindARFallbackController(this.mindarContainerEl, this.config, {
         onFound: () => {
+          this.lostOverlayEl.classList.add('hidden');
+          this.brandPillEl.classList.add('locked');
           if (this.assetsReady) this.stateMachine.onTargetFound();
         },
         onLost: () => {
-          this.stateMachine.onTargetLost();
+          if (this.config.tracking?.continuity?.enabled && this.stateMachine.hasStartedExperience) {
+            this.brandPillEl.classList.remove('locked');
+            this.lostOverlayEl.querySelector('p').textContent='Position estimated • Show the card to realign';
+            this.lostOverlayEl.classList.remove('hidden');
+          } else this.stateMachine.onTargetLost();
         },
         onTick: () => {
           if (this.mindarCtrl.targetVisible && this.assetsReady) this.stateMachine.onTargetFound();
@@ -352,6 +358,7 @@ class WeddingWebARApp {
           this.arScene.update(dt, now * 0.001, snap);
         },
       });
+      this.mindarCtrl.gyro = this.gyro;
       await this.mindarCtrl.start(this.arScene);
     } catch (err) {
       this.mindarCtrl?.stop();
@@ -783,6 +790,8 @@ class WeddingWebARApp {
 
   rescanTarget() {
     if (this.mindarCtrl) {
+      this.mindarCtrl.resetAnchor();
+      this.lostOverlayEl.classList.add('hidden');
       this.pinchCtrl?.reset();
       this.arScene.celebration.reset();
       this.stateMachine.resetToScanning();
@@ -1104,10 +1113,11 @@ class WeddingWebARApp {
 
     this.scanOverlayEl.classList.toggle('hidden', !isScanning);
     this.surfaceOverlayEl?.classList.toggle('hidden', !isSurface);
-    this.lostOverlayEl.classList.toggle('hidden', !isLost);
+    const estimated = this.config.tracking?.continuity?.enabled && this.mindarCtrl?.continuity?.isEstimated;
+    this.lostOverlayEl.classList.toggle('hidden', !isLost && !estimated);
     this.brandPillEl.classList.toggle(
       'locked',
-      (this.stateMachine.hasStartedExperience || nextState === AR_STATES.SURFACE_READY) && !isLost
+      (this.stateMachine.hasStartedExperience || nextState === AR_STATES.SURFACE_READY) && !isLost && !estimated
     );
     this.btnReplayEl.classList.toggle('hidden', !this.stateMachine.hasStartedExperience);
     this.btnRescanEl?.classList.toggle(

@@ -44,6 +44,9 @@
     "mindar": {
       "enabled": true,
       "targetSrc": "./targets/wedding-card.mind"
+    },
+    "continuity": {
+      "enabled": true
     }
   },
   "animations": {

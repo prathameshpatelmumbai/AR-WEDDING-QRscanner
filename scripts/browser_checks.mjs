@@ -66,13 +66,21 @@ try {
  const first=await page.evaluate(()=>{const a=window.__weddingARApp;return {running:a.mindarCtrl.running,scale:a.mindarCtrl.wrapper.scale.x,visible:a.mindarCtrl.anchor.group.visible,started:a.stateMachine.hasStartedExperience};});
  assert(first.running&&first.visible&&first.started);assert(Math.abs(first.scale-1/0.148)<1e-6);
  await page.evaluate(()=>window.__showTarget=false);
- await page.waitForFunction(()=>window.__weddingARApp.stateMachine.state==='LOST',{},{timeout:45000});
- assert.equal(await page.evaluate(()=>window.__weddingARApp.mindarCtrl.anchor.group.visible),false);
+ await page.waitForFunction(()=>window.__weddingARApp.mindarCtrl.continuity.isEstimated,{},{timeout:45000});
+ const holdStart=await page.evaluate(()=>window.__weddingARApp.mindarCtrl.renderAnchor.matrix.toArray());
+ await page.waitForTimeout(6000);
+ const held=await page.evaluate(()=>{const a=window.__weddingARApp;return {visible:a.mindarCtrl.renderAnchor.visible,state:a.stateMachine.state,matrix:a.mindarCtrl.renderAnchor.matrix.toArray(),started:a.stateMachine.hasStartedExperience};});
+ assert(held.visible && held.started && held.state!=='LOST');
+ for(let i=0;i<16;i++) assert(Math.abs(held.matrix[i]-holdStart[i])<.001,'Blank camera must not accumulate imaginary motion');
+ await page.screenshot({path:'test-results/tracking-gap.png'});
  await page.evaluate(()=>window.__showTarget=true);
  await page.waitForFunction(()=>window.__weddingARApp.mindarCtrl.targetVisible&&window.__weddingARApp.stateMachine.state!=='LOST',{},{timeout:45000});
+ await page.waitForTimeout(500);
+ assert.equal(await page.evaluate(()=>window.__weddingARApp.mindarCtrl.continuity.isEstimated),false);
+ assert.equal(await page.locator('#lost-overlay').isVisible(),false);
  await page.locator('#btn-rescan').click();
  await page.waitForFunction(()=>window.__weddingARApp.stateMachine.hasStartedExperience);
- console.log('Actual MindAR target acquisition, loss, recovery, rescan and normalized scale passed');
+ console.log('Actual MindAR target acquisition, persistent visibility during a six-second loss, recovery, rescan and normalized scale passed');
  assert.deepEqual(errors,[]);
  console.log('No browser JavaScript errors');
 } finally {await browser.close();}
