@@ -1061,7 +1061,7 @@ class WeddingWebARApp {
 
   _startDemoLoop() {
     const demoStep = this.params.get('step');
-    const demoPos = new THREE.Vector3(0.02, -0.01, -0.34);
+    const demoPos = new THREE.Vector3(0.025, -0.01, -0.48);
     const demoQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.76, 0.10, 0.0));
 
     if (demoStep === 'surface') {

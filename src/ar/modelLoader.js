@@ -109,7 +109,9 @@ export class AssetPreloader {
           root.traverse((obj) => {
             if (obj.isMesh) {
               obj.castShadow = true;
-              obj.receiveShadow = true;
+              // Photo-textured relief already contains shadows; receiving realtime
+              // shadows here creates acne across its very shallow paper layers.
+              obj.receiveShadow = normalizeHeight;
               const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
               for (const mat of mats) {
                 if (!mat) continue;
