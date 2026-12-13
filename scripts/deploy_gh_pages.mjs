@@ -1,38 +1,31 @@
-/**
- * Deploys the built dist/ folder directly to the gh-pages branch for GitHub Pages HTTPS hosting.
- */
-import { execSync } from 'node:child_process';
+/** Publish a production build as a normal commit on the existing gh-pages branch. */
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-
-const root = process.cwd();
-const distDir = path.join(root, 'dist');
-if (!fs.existsSync(distDir)) {
-  console.error('dist/ does not exist. Run "npm run build" first.');
-  process.exit(1);
+const root = fs.realpathSync(process.cwd());
+const dist = path.join(root, 'dist');
+if (!fs.existsSync(path.join(dist, 'index.html'))) throw new Error('Run npm run build first.');
+const remote = execFileSync('git', ['remote', 'get-url', 'origin'], {encoding:'utf8'}).trim();
+const staging = fs.mkdtempSync(path.join(root, '.gh-pages-deploy-'));
+const assertStagingPath = target => {
+  const resolved = fs.realpathSync(target);
+  if (resolved !== staging && !resolved.startsWith(staging + path.sep)) throw new Error('Unsafe deployment cleanup path');
+  if (path.dirname(staging) !== root) throw new Error('Deployment staging must be inside the workspace');
+};
+const git = (...args) => execFileSync('git', args, {cwd:staging, stdio:'inherit'});
+try {
+  git('clone', '--branch', 'gh-pages', '--single-branch', remote, '.');
+  for (const name of fs.readdirSync(staging)) {
+    if (name === '.git') continue;
+    const target=path.join(staging,name); assertStagingPath(target);
+    fs.rmSync(target,{recursive:true,force:true});
+  }
+  fs.cpSync(dist, staging, {recursive:true});
+  fs.writeFileSync(path.join(staging,'.nojekyll'),'');
+  git('add','--all');
+  git('-c','user.name=PRATHAMESH PATEL','-c','user.email=prathameshpatelmumbai@users.noreply.github.com','commit','-m','Publish custom cover and MindAR wedding invitation');
+  git('push','origin','gh-pages');
+} finally {
+  assertStagingPath(staging);
+  fs.rmSync(staging,{recursive:true,force:true});
 }
-
-const worktreeDir = path.join(root, '.gh-pages-tmp');
-if (fs.existsSync(worktreeDir)) {
-  fs.rmSync(worktreeDir, { recursive: true, force: true });
-}
-
-// Create clean orphan commit from dist/ using an isolated git index in worktreeDir
-fs.mkdirSync(worktreeDir, { recursive: true });
-fs.cpSync(distDir, worktreeDir, { recursive: true });
-// Disable Jekyll processing so underscore/asset paths always resolve cleanly
-fs.writeFileSync(path.join(worktreeDir, '.nojekyll'), '');
-
-const remoteUrl = execSync('git remote get-url origin', { encoding: 'utf8' }).trim();
-
-const run = (cmd) => execSync(cmd, { cwd: worktreeDir, stdio: 'inherit' });
-run('git init -b gh-pages');
-run('git config user.name "PRATHAMESH PATEL"');
-run('git config user.email "prathameshpatelmumbai@users.noreply.github.com"');
-run('git add -A');
-run('git commit -m "chore: deploy WebAR build to GitHub Pages"');
-run(`git remote add origin "${remoteUrl}"`);
-run('git push -f origin gh-pages');
-
-fs.rmSync(worktreeDir, { recursive: true, force: true });
-console.log('Successfully pushed dist/ to origin gh-pages!');

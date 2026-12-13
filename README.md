@@ -34,7 +34,7 @@ To regenerate tracking data after changing the artwork, run `node scripts/compil
 
 ## GitHub Pages
 
-`.github/workflows/deploy.yml` tests and builds pushes to `main`, then publishes the `dist` artifact to GitHub Pages. Repository Pages source must be **GitHub Actions**. Vite uses relative asset paths to support the repository subdirectory. The site requires HTTPS for camera access; GitHub Pages supplies it.
+Run `npm run deploy` to build and publish a normal commit to the existing `gh-pages` branch. Repository Pages source is **Deploy from a branch**, `gh-pages`, root. The deploy script preserves branch history and never force-pushes. An optional Actions workflow template remains in `docs/github-pages-workflow.yml`; activating it requires a GitHub credential with workflow scope. Vite uses relative asset paths to support the repository subdirectory. The site requires HTTPS for camera access; GitHub Pages supplies it.
 
 ## Tracking implementation
 

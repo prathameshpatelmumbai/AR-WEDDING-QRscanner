@@ -8,3 +8,5 @@ dist
 test-results/
 .gh-pages-tmp/
 *.tmp
+
+.gh-pages-deploy-*/
