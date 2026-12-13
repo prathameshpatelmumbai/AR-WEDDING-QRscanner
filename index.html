@@ -13,9 +13,9 @@
     <title>Royal Indian Wedding • WebAR Invitation</title>
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-    <script type="module" crossorigin src="./assets/index-DWdw_HiD.js"></script>
+    <script type="module" crossorigin src="./assets/index-B4Ikd0P8.js"></script>
     <link rel="modulepreload" crossorigin href="./assets/three-BeuDrur9.js">
-    <link rel="stylesheet" crossorigin href="./assets/index-BAQdvRJD.css">
+    <link rel="stylesheet" crossorigin href="./assets/index-Bc2CguRH.css">
   </head>
   <body>
     <div id="app" class="app-root">
@@ -64,12 +64,12 @@
             <span class="corner br"></span>
             <div class="scan-line"></div>
           </div>
-          <p id="scan-instruction" class="instruction-pill">Point your camera at the QR code</p>
+          <p id="scan-instruction" class="instruction-pill">Point your camera at the invitation artwork</p>
         </div>
 
         <!-- Lost Tracking Prompt -->
         <div id="lost-overlay" class="lost-overlay hidden">
-          <p class="instruction-pill warning">Point at the QR again</p>
+          <p class="instruction-pill warning">Bring the invitation artwork back into view</p>
         </div>
 
         <!-- Flat Surface Identification & Tap-to-Place HUD -->
@@ -110,7 +110,7 @@
             </svg>
             <span>Replay</span>
           </button>
-          <button id="btn-rescan" class="action-btn secondary-action hidden" title="Scan QR again to reposition">
+          <button id="btn-rescan" class="action-btn secondary-action hidden" title="Restart invitation tracking">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M3 7V5a2 2 0 0 1 2-2h2" />
               <path d="M17 3h2a2 2 0 0 1 2 2v2" />
@@ -133,10 +133,11 @@
             <p class="blessing-text" id="welcome-blessing">॥ श्री गणेशाय नमः ॥</p>
             <h1 class="couple-title" id="welcome-names">Aarav &amp; Meera</h1>
             <p class="welcome-sub">
-              Scan the wedding QR code, aim at any flat surface, and tap once to reveal the 3D celebration.
+              Point your camera at the invitation artwork to reveal the 3D celebration. Keep the artwork visible as you move.
             </p>
             <div id="permission-error" class="error-box hidden"></div>
-            <button id="btn-start-ar" class="primary-btn">Open Camera &amp; Scan QR</button>
+            <button id="btn-start-ar" class="primary-btn">Open AR Camera</button>
+            <a class="target-link" href="./targets/wedding-card.jpg" target="_blank" rel="noopener">View / print the tracking artwork</a>
             <p class="privacy-note">Works directly in your mobile browser • No app needed</p>
           </div>
         </div>
@@ -158,6 +159,9 @@
             <button id="btn-copy-url" class="secondary-btn">Copy Invitation Link</button>
             <a id="btn-download-qr" class="secondary-btn" download="wedding-ar-qr.png">Download Printable QR</a>
           </div>
+          <img class="target-preview" src="./targets/wedding-card.jpg" alt="Invitation artwork to point your phone camera at" />
+          <p>After opening the link on your phone, point its AR camera at this artwork.</p>
+          <div class="desktop-actions"><a class="secondary-btn" href="./targets/wedding-card.jpg" target="_blank" rel="noopener">View / Print Artwork</a><a class="secondary-btn" href="?demo=1">Preview in 3D</a></div>
           <p id="desktop-url-label" class="url-label"></p>
           <p class="support-note">Requires portrait mobile browser • iOS Safari 16+ or Android Chrome</p>
         </div>

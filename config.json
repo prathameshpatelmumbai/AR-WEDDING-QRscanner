@@ -18,44 +18,44 @@
     "expectedUrl": "auto",
     "validationMode": "origin-path",
     "physicalWidthMeters": 0.05,
-    "cardWidthMeters": 0.105,
-    "cardHeightMeters": 0.148,
-    "floatHeightMeters": 0.008,
-    "bobAmplitudeMeters": 0.0014,
+    "cardWidthMeters": 0.148,
+    "cardHeightMeters": 0.11511111111111111,
+    "floatHeightMeters": 0,
+    "bobAmplitudeMeters": 0,
     "bobFrequencyHz": 0.65
   },
   "tracking": {
-    "mode": "qr",
-    "persistentWorldAnchor": true,
-    "requireSurfaceTap": true,
+    "mode": "mindar",
+    "persistentWorldAnchor": false,
+    "requireSurfaceTap": false,
     "useOpenCV": false,
     "cameraFovDeg": 62,
     "detectionFps": 24,
     "detectionMaxDimension": 460,
     "roiSizePx": 260,
     "lostTimeoutMs": 2200,
-    "useGyroDropoutSmoothing": true,
+    "useGyroDropoutSmoothing": false,
     "oneEuro": {
-      "minCutoff": 1.0,
-      "beta": 18.0,
-      "dCutoff": 1.0
+      "minCutoff": 1,
+      "beta": 18,
+      "dCutoff": 1
     },
     "rotationSlerpAlpha": 0.28,
     "mindar": {
-      "enabled": false,
+      "enabled": true,
       "targetSrc": "./targets/wedding-card.mind"
     }
   },
   "animations": {
     "cardGrowDurationSec": 1.2,
     "cardOpenDurationSec": 1.5,
-    "coupleRiseDurationSec": 1.0,
+    "coupleRiseDurationSec": 1,
     "celebrationDurationSec": 3.2,
     "popperBurstDurationSec": 4.6,
-    "page2DelaySec": 20.0,
+    "page2DelaySec": 20,
     "page2OpenDurationSec": 1.25,
-    "page2WildlifeDurationSec": 10.0,
-    "coupleRotateDegPerSec": 20.0
+    "page2WildlifeDurationSec": 10,
+    "coupleRotateDegPerSec": 20
   },
   "colors": {
     "maroon": "#6E0E24",
@@ -68,9 +68,10 @@
     "blueGlow": "#38BDF8"
   },
   "models": {
+    "cover": "./models/cover.glb",
     "coupleDisplayMode": "cutout",
     "coupleCutout": "./textures/couple-cutout.webp",
-    "cutoutWidthMeters": 0.095,
+    "cutoutWidthMeters": 0.088,
     "cutoutSpinMode": "sway",
     "groom": "./models/groom.glb",
     "bride": "./models/bride.glb",
