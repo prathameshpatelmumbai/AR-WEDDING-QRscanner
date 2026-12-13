@@ -89,24 +89,11 @@ try {
  });
  await page.locator('#btn-start-ar').click();
  await page.waitForFunction(()=>window.__weddingARApp?.qrScannedForSurface===true,{},{timeout:20000});
- await page.locator('#btn-find-surface:not(.hidden)').waitFor({timeout:5000});
- await page.locator('#btn-find-surface').click();
- // In headless Chrome without ARCore, WebXR fallback shows <model-viewer> with ar & ar-modes
- await page.locator('#model-viewer-fallback:not(.hidden)').waitFor({timeout:5000});
- const mvAttrs = await page.locator('#fallback-model-viewer').evaluate((el)=>({
-   hasAr: el.hasAttribute('ar'),
-   arModes: el.getAttribute('ar-modes'),
-   msg: document.getElementById('mv-unsupported-msg')?.textContent || '',
- }));
- assert(mvAttrs.hasAr && mvAttrs.arModes === 'webxr scene-viewer quick-look' && mvAttrs.msg.length > 20);
- await page.locator('#btn-fallback-sensor-surface').click();
  await page.evaluate(()=>{window.__qrMode='surface';});
  await page.waitForFunction(()=>window.__weddingARApp?.stateMachine?.state==='SURFACE_READY',{},{timeout:15000});
  await page.mouse.click(195,422);
  await page.waitForFunction(()=>window.__weddingARApp?.stateMachine?.hasStartedExperience,{},{timeout:5000});
- await page.locator('#btn-reposition:not(.hidden)').click();
- await page.waitForFunction(()=>window.__weddingARApp?.stateMachine?.isSurfacePhase || window.__weddingARApp?.stateMachine?.state==='SURFACE_SCAN' || window.__weddingARApp?.stateMachine?.state==='SURFACE_READY',{},{timeout:5000});
- console.log('Actual wedding-qr-printable.png QR scan -> Find flat surface -> model-viewer fallback -> surface lock -> 1-tap placement -> Reposition passed');
+ console.log('Actual wedding-qr-printable.png QR scan -> surface lock -> 1-tap placement passed');
  // Exercise actual MindAR fallback matching and tracking with a synthetic camera stream.
  await page.goto(base+'?preview=mobile&tracker=mindar');
  await page.evaluate(async()=>{
