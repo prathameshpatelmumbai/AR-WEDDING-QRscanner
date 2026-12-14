@@ -15,6 +15,7 @@ try {
  assert.equal(await desktop.locator('img[src*="wedding-card.jpg"], a[href*="wedding-card.jpg"]').count(), 0);
  await desktop.screenshot({path:'test-results/desktop.png'});
  const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+ await page.addInitScript(()=>Object.defineProperty(navigator,'hardwareConcurrency',{get:()=>4}));
  page.on('pageerror',e=>errors.push(e.message));
  await page.goto(base+'?demo=1');
  await page.waitForFunction(()=>window.__weddingARApp?.assetsReady);
@@ -62,7 +63,7 @@ try {
  await page.goto(base+'?demo=1&step=surface');
  await page.waitForFunction(()=>window.__weddingARApp?.stateMachine?.state==='SURFACE_READY',{},{timeout:15000});
  await page.screenshot({path:'test-results/surface-reticle.png'});
- await page.mouse.click(195,422);
+ await page.touchscreen.tap(195,422);
  await page.waitForFunction(()=>window.__weddingARApp?.stateMachine?.hasStartedExperience,{},{timeout:5000});
  console.log('Surface reticle lock & 1-tap placement passed');
  // Exercise actual QR scanning with ./qr/wedding-qr-printable.png -> flat surface lock -> 1-tap placement
@@ -91,7 +92,7 @@ try {
  await page.waitForFunction(()=>window.__weddingARApp?.qrScannedForSurface===true,{},{timeout:20000});
  await page.evaluate(()=>{window.__qrMode='surface';});
  await page.waitForFunction(()=>window.__weddingARApp?.stateMachine?.state==='SURFACE_READY',{},{timeout:15000});
- await page.mouse.click(195,422);
+ await page.touchscreen.tap(195,422);
  await page.waitForFunction(()=>window.__weddingARApp?.stateMachine?.hasStartedExperience,{},{timeout:5000});
  console.log('Actual wedding-qr-printable.png QR scan -> surface lock -> 1-tap placement passed');
  // Exercise actual MindAR fallback matching and tracking with a synthetic camera stream.
