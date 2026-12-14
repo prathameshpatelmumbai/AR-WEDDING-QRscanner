@@ -283,6 +283,7 @@ export class JungleScene {
       const legMesh = new THREE.Mesh(this._boxGeo, coatMat);
       legMesh.scale.set(0.0030, 0.0026, 0.0080);
       legMesh.position.set(0, 0, -0.0040);
+      legMesh.castShadow = true;
       legPivot.add(legMesh);
       bodyRig.add(legPivot);
       legs.push({ pivot: legPivot, offset: ls.phaseOffset });
@@ -379,6 +380,7 @@ export class JungleScene {
       // Sleek body along +X
       const body = new THREE.Mesh(this._blobGeo, featherMat);
       body.scale.set(0.0052, 0.0024, 0.0024);
+      body.castShadow = true;
       bird.add(body);
 
       const beak = new THREE.Mesh(this._coneGeo, beakMat);
@@ -400,6 +402,7 @@ export class JungleScene {
       leftWing.scale.set(0.0048, 0.0095, 0.0007);
       leftWing.position.set(-0.0008, 0.0048, 0);
       leftWing.rotation.z = -0.25;
+      leftWing.castShadow = true;
       leftWingPivot.add(leftWing);
       bird.add(leftWingPivot);
 
@@ -409,6 +412,7 @@ export class JungleScene {
       rightWing.scale.set(0.0048, 0.0095, 0.0007);
       rightWing.position.set(-0.0008, -0.0048, 0);
       rightWing.rotation.z = 0.25;
+      rightWing.castShadow = true;
       rightWingPivot.add(rightWing);
       bird.add(rightWingPivot);
 

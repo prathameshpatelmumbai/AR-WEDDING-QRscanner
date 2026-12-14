@@ -48,7 +48,7 @@ export class AssetPreloader {
     const coverUrl = (mobile && models?.mobileCover) || models?.cover;
     const entries = displayMode === 'mandap' && mandapUrl
       ? [
-          ['mandap', mandapUrl, 'raw-glb'],
+          ['mandap', mandapUrl, 'raw-glb-shadow'],
           ['popper', this.config.models?.popper || './models/popper.glb', 'glb'],
         ]
       : displayMode === 'seated'
@@ -88,7 +88,8 @@ export class AssetPreloader {
             kind === 'texture'
               ? await this._loadCutoutTexture(url, onAssetProgress)
               : await this._loadNormalizedGLB(url, onAssetProgress, {
-                  normalizeHeight: kind !== 'raw-glb',
+                  normalizeHeight: kind !== 'raw-glb' && kind !== 'raw-glb-shadow',
+                  receiveShadow: kind !== 'raw-glb',
                 });
           this.assets[key] = asset;
           progressMap[key] = 1;
@@ -111,7 +112,7 @@ export class AssetPreloader {
     return this.loadingPromise;
   }
 
-  _loadNormalizedGLB(url, onProgress, { normalizeHeight = true } = {}) {
+  _loadNormalizedGLB(url, onProgress, { normalizeHeight = true, receiveShadow = normalizeHeight } = {}) {
     return new Promise((resolve, reject) => {
       this.gltfLoader.load(
         url,
@@ -122,9 +123,9 @@ export class AssetPreloader {
           root.traverse((obj) => {
             if (obj.isMesh) {
               obj.castShadow = true;
-              // Photo-textured relief already contains shadows; receiving realtime
-              // shadows here creates acne across its very shallow paper layers.
-              obj.receiveShadow = normalizeHeight;
+              // Photo-textured cover relief already contains baked shadows and thin layers
+              // can cause self-shadow acne; 3D scenes like mandap receive real shadows cleanly.
+              obj.receiveShadow = receiveShadow;
               const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
               for (const mat of mats) {
                 if (!mat) continue;

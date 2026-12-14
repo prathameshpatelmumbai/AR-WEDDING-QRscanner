@@ -24,6 +24,7 @@ export class WeddingARScene {
 
     const smallDevice = (navigator.deviceMemory > 0 && navigator.deviceMemory <= 4)
       || (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 4);
+    this._smallDevice = smallDevice;
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       alpha: true,
@@ -34,7 +35,8 @@ export class WeddingARScene {
     this.currentDpr = this.maxDpr;
     this.renderer.setPixelRatio(this.currentDpr);
     this.renderer.setClearColor(0x000000, 0);
-    this.renderer.shadowMap.enabled = !smallDevice;
+    // Keep real-time model shadows active across all phones for grounded realism
+    this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = true;
@@ -46,7 +48,7 @@ export class WeddingARScene {
     this._emaFrameMs = 16.7;
     this._lowPerfFrames = 0;
     this._shadowFrameIdx = 0;
-    this._shadowEveryNFrames = 2; // update shadow map every 2nd frame -> half shadow pass cost
+    this._shadowEveryNFrames = smallDevice ? 3 : 2; // throttle shadow pass cadence on budget GPUs without turning shadows off
     this._lastViewportW = 390;
     this._lastViewportH = 844;
 
@@ -67,8 +69,8 @@ export class WeddingARScene {
     this.scene.add(this.qrAnchorGroup);
 
     // Shadow-catcher right on the physical surface plane (z = 0)
-    const shadowGeo = new THREE.PlaneGeometry(0.52, 0.52);
-    const shadowMat = new THREE.ShadowMaterial({ opacity: 0.44, transparent: true });
+    const shadowGeo = new THREE.PlaneGeometry(0.56, 0.56);
+    const shadowMat = new THREE.ShadowMaterial({ opacity: 0.48, transparent: true });
     this.shadowPlane = new THREE.Mesh(shadowGeo, shadowMat);
     this.shadowPlane.receiveShadow = true;
     this.shadowPlane.position.set(0, 0, 0.0005);
@@ -119,6 +121,32 @@ export class WeddingARScene {
       this.page1Standee.group.position.set(-0.051, 0, 0.013);
       this.page1Standee.group.rotation.y = 0.26;
       this.coupleSpinGroup.add(this.page1Standee.group);
+
+      // Soft contact AO shadows directly beneath standee & mandap base on Page 1
+      this._standeeContactMat = new THREE.MeshBasicMaterial({
+        map: this._contactTex,
+        transparent: true,
+        opacity: 0.34,
+        depthWrite: false,
+      });
+      this._standeeContactGeo = new THREE.PlaneGeometry(0.052, 0.024);
+      this._standeeContactMesh = new THREE.Mesh(this._standeeContactGeo, this._standeeContactMat);
+      this._standeeContactMesh.rotation.x = -Math.PI * 0.5;
+      this._standeeContactMesh.rotation.z = -0.26;
+      this._standeeContactMesh.position.set(-0.051, 0.0003, 0.013);
+      this.coupleSpinGroup.add(this._standeeContactMesh);
+
+      this._mandapContactMat = new THREE.MeshBasicMaterial({
+        map: this._contactTex,
+        transparent: true,
+        opacity: 0.38,
+        depthWrite: false,
+      });
+      this._mandapContactGeo = new THREE.PlaneGeometry(0.112, 0.088);
+      this._mandapContactMesh = new THREE.Mesh(this._mandapContactGeo, this._mandapContactMat);
+      this._mandapContactMesh.rotation.x = -Math.PI * 0.5;
+      this._mandapContactMesh.position.set(0.020, 0.0003, -0.002);
+      this.coupleSpinGroup.add(this._mandapContactMesh);
     } else if (config.models?.coupleDisplayMode === 'seated') {
       this.seatedCouple = createSeatedCouple();
       this.coupleSpinGroup.add(this.seatedCouple.group);
@@ -220,17 +248,18 @@ export class WeddingARScene {
     this.dirLight = new THREE.DirectionalLight(0xfff4e0, 1.92);
     this.dirLight.position.set(0.24, 0.36, 0.56);
     this.dirLight.castShadow = true;
-    this.dirLight.shadow.mapSize.set(1024, 1024);
+    const shadowSize = this._smallDevice ? 512 : 1024;
+    this.dirLight.shadow.mapSize.set(shadowSize, shadowSize);
     this.dirLight.shadow.camera.near = 0.04;
     this.dirLight.shadow.camera.far = 2.2;
-    const d = 0.28;
+    const d = 0.25;
     this.dirLight.shadow.camera.left = -d;
     this.dirLight.shadow.camera.right = d;
     this.dirLight.shadow.camera.top = d;
     this.dirLight.shadow.camera.bottom = -d;
-    this.dirLight.shadow.bias = -0.0008;
-    this.dirLight.shadow.normalBias = 0.0018;
-    this.dirLight.shadow.radius = 2.5;
+    this.dirLight.shadow.bias = -0.00045;
+    this.dirLight.shadow.normalBias = 0.0014;
+    this.dirLight.shadow.radius = 2.8;
     this.scene.add(this.dirLight);
     this.scene.add(this.dirLight.target);
 
@@ -495,6 +524,19 @@ export class WeddingARScene {
     const maxS = this.config.ui?.pinchMaxScale ?? 2.4;
     this.pinchScale = Math.min(maxS, Math.max(minS, scale));
     this.pinchGroup.scale.setScalar(this.pinchScale);
+
+    const shadowScale = Math.max(1.0, this.pinchScale);
+    this.shadowPlane.scale.setScalar(shadowScale);
+    if (this.dirLight?.shadow?.camera) {
+      const d = 0.25 * shadowScale;
+      this.dirLight.shadow.camera.left = -d;
+      this.dirLight.shadow.camera.right = d;
+      this.dirLight.shadow.camera.top = d;
+      this.dirLight.shadow.camera.bottom = -d;
+      this.dirLight.shadow.camera.far = Math.max(2.2, shadowScale * 1.4);
+      this.dirLight.shadow.camera.updateProjectionMatrix();
+    }
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
   setCameraWorldPose(position, quat) {
@@ -541,7 +583,6 @@ export class WeddingARScene {
         this._shadowEveryNFrames = 3;
         const activeRenderer = this.trackingRenderer || this.renderer;
         if (!activeRenderer.xr.isPresenting) activeRenderer.setPixelRatio(this.currentDpr);
-        if (this.currentDpr <= .75) activeRenderer.shadowMap.enabled = false;
         this._lowPerfFrames = 0;
       }
     } else {
@@ -653,6 +694,12 @@ export class WeddingARScene {
       this.coupleContactShadow.visible = this.coupleAlignGroup.visible;
       this.coupleContactMaterial.opacity = .3 * coupleAlpha * snapshot.riseProgress;
     }
+    if (this._standeeContactMat) {
+      this._standeeContactMat.opacity = 0.34 * coupleAlpha;
+    }
+    if (this._mandapContactMat) {
+      this._mandapContactMat.opacity = 0.38 * coupleAlpha;
+    }
     if (Math.abs(coupleAlpha - this._lastCoupleOpacity) > 0.005) {
       if (this.coupleCutoutMat) {
         this.coupleCutoutMat.opacity = coupleAlpha;
@@ -668,7 +715,7 @@ export class WeddingARScene {
     // Opacity fade when QR tracking is LOST -> resumes smoothly on re-detect
     if (Math.abs(opacity - this._lastCardOpacity) > 0.005) {
       this.card.setOpacity(opacity);
-      this._shadowMat.opacity = 0.44 * opacity;
+      this._shadowMat.opacity = 0.48 * opacity;
       this._lastCardOpacity = opacity;
     }
 
@@ -713,6 +760,10 @@ export class WeddingARScene {
 
   dispose() {
     this.page1Standee?.dispose();
+    this._standeeContactGeo?.dispose();
+    this._standeeContactMat?.dispose();
+    this._mandapContactGeo?.dispose();
+    this._mandapContactMat?.dispose();
     this.seatedCouple?.dispose();
     this.coupleContactGeometry?.dispose();
     this.coupleContactMaterial?.dispose();
