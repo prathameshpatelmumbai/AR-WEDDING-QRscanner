@@ -1,3 +1,4 @@
+import { prepareTrackedImage, startWorldTrackedSession } from './ar/worldTrackedSession.js';
 import './styles/main.css';
 import * as THREE from 'three';
 import { CameraManager } from './ar/camera.js';
@@ -151,6 +152,9 @@ class WeddingWebARApp {
       this.config.couple?.blessing || '॥ श्री गणेशाय नमः ॥';
     this.coupleBadgeEl.textContent = `${groom} & ${bride}`;
 
+    if (!this.isDemoMode && !this.params.has('tracker')) {
+      prepareTrackedImage(this.config).then(target => { this.xrTarget = target; }).catch(()=>{});
+    }
     this.btnStartEl.addEventListener('click', () => this.startExperience());
     this.btnMuteEl.addEventListener('click', () => {
       const muted = this.audio.toggleMute();
@@ -257,6 +261,11 @@ class WeddingWebARApp {
     this.btnStartEl.textContent = 'Starting Camera…';
     this.permErrEl.classList.add('hidden');
 
+    if (this.xrTarget) {
+      this.audio.unlock();
+      try { await startWorldTrackedSession(this,this.xrTarget); return; }
+      catch { /* Use camera image tracking when native tracking is unavailable. */ }
+    }
     // Synchronously trigger gesture-gated APIs BEFORE any await (critical for iOS Safari)
     if (!this.isDemoMode) {
       this.audio.unlock();
@@ -861,6 +870,7 @@ class WeddingWebARApp {
   }
 
   rescanTarget() {
+    if (this.worldSession) { this.worldSession.reset(); return; }
     if (this.mindarCtrl) {
       this.mindarCtrl.resetAnchor();
       this.lostOverlayEl.classList.add('hidden');
@@ -1233,6 +1243,7 @@ class WeddingWebARApp {
   }
 
   dispose() {
+    this.worldSession?.stop().catch(()=>{}); this.xrTarget?.image.close();
     cancelAnimationFrame(this.rafId);
     if (this.vfcHandle && typeof this.videoEl?.cancelVideoFrameCallback === 'function') {
       this.videoEl.cancelVideoFrameCallback(this.vfcHandle);
