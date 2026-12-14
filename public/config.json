@@ -81,7 +81,9 @@
     "groom": "./models/groom.glb",
     "bride": "./models/bride.glb",
     "popper": "./models/popper.glb",
-    "dracoDecoderPath": "./draco/"
+    "dracoDecoderPath": "./draco/",
+    "mobileCover": "./models/cover-mobile.glb",
+    "mobileMandap": "./models/mandap-mobile.glb"
   },
   "ui": {
     "enableAudio": true,

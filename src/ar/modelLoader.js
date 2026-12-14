@@ -14,7 +14,7 @@ export class AssetPreloader {
     this.dracoLoader = new DRACOLoader();
     this.dracoLoader.setDecoderPath(config.models?.dracoDecoderPath || './draco/');
     this.dracoLoader.setWorkerLimit(1); // Avoid spawning multiple WASM worker heaps on iOS/budget phones
-    this.dracoLoader.preload();
+    // GLTFLoader requests the decoder only when a compressed mesh needs it.
     this.gltfLoader.setDRACOLoader(this.dracoLoader);
 
     if (renderer) {
@@ -42,8 +42,10 @@ export class AssetPreloader {
 
     const displayMode = this.config.models?.coupleDisplayMode || 'models';
     const cutoutUrl = this.config.models?.coupleCutout;
-    const mandapUrl = this.config.models?.mandap;
-    const coverUrl = this.config.models?.cover;
+    const mobile = window.matchMedia('(pointer: coarse)').matches || navigator.connection?.saveData;
+    const models = this.config.models;
+    const mandapUrl = (mobile && models?.mobileMandap) || models?.mandap;
+    const coverUrl = (mobile && models?.mobileCover) || models?.cover;
     const entries = displayMode === 'mandap' && mandapUrl
       ? [
           ['mandap', mandapUrl, 'raw-glb'],

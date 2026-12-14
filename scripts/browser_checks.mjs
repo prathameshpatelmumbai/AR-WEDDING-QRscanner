@@ -14,7 +14,7 @@ try {
  assert.equal(await desktop.locator('a[href="./qr/wedding-qr-printable.png"]').count(), 2);
  assert.equal(await desktop.locator('img[src*="wedding-card.jpg"], a[href*="wedding-card.jpg"]').count(), 0);
  await desktop.screenshot({path:'test-results/desktop.png'});
- const page=await browser.newPage({viewport:{width:390,height:844}});
+ const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
  page.on('pageerror',e=>errors.push(e.message));
  await page.goto(base+'?demo=1');
  await page.waitForFunction(()=>window.__weddingARApp?.assetsReady);
@@ -44,7 +44,7 @@ try {
  await page.screenshot({path:'test-results/open.png'});
  await page.evaluate(()=>window.__weddingARApp.stateMachine.jumpToPage2());
  await page.waitForFunction(()=>window.__weddingARApp.stateMachine.state==='PAGE2_ACTIVE',{},{timeout:60000});
- const haldi=await page.evaluate(()=>{const a=window.__weddingARApp;return {visible:a.arScene.haldiScene.group.visible,sign:a.arScene.haldiScene.standee.name,jungle:a.arScene.jungleScene.group.visible};});
+ const haldi=await page.evaluate(()=>{const a=window.__weddingARApp;return {visible:a.arScene.haldiScene.group.visible,sign:a.arScene.haldiScene.standee.name,jungle:!!a.arScene.jungleScene?.group.visible};});
  assert(haldi.visible && !haldi.jungle);assert.equal(haldi.sign,'Haldi11AMStandee');
  await page.screenshot({path:'test-results/haldi.png'});
  await page.evaluate(()=>window.__weddingARApp.stateMachine.jumpToPage3());

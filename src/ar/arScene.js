@@ -22,17 +22,19 @@ export class WeddingARScene {
     this.canvas = canvas;
     this.config = config;
 
+    const smallDevice = (navigator.deviceMemory > 0 && navigator.deviceMemory <= 4)
+      || (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 4);
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       alpha: true,
-      antialias: true,
+      antialias: !smallDevice,
       powerPreference: 'high-performance',
     });
-    this.maxDpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    this.maxDpr = Math.min(window.devicePixelRatio || 1, smallDevice ? 1 : 1.5);
     this.currentDpr = this.maxDpr;
     this.renderer.setPixelRatio(this.currentDpr);
     this.renderer.setClearColor(0x000000, 0);
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.enabled = !smallDevice;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = true;
@@ -135,10 +137,8 @@ export class WeddingARScene {
     this.floatGroup.add(this.celebration.group);
 
     // Page 2 Jungle diorama (trees, rock, 4 running animals & 5 flapping birds)
-    this.haldiScene = createHaldiScene();
-    this.floatGroup.add(this.haldiScene.group);
-    this.jungleScene = new JungleScene(config);
-    this.floatGroup.add(this.jungleScene.group);
+    this.haldiScene = null;
+    this.jungleScene = null;
 
     this._lastCardOpacity = 1;
     this._lastCoupleOpacity = 1;
@@ -536,11 +536,12 @@ export class WeddingARScene {
     this._emaFrameMs = this._emaFrameMs * 0.92 + frameMs * 0.08;
     if (this._emaFrameMs > 25) {
       this._lowPerfFrames += 1;
-      if (this._lowPerfFrames > 45 && this.currentDpr > 1.0) {
-        this.currentDpr = 1.0;
+      if (this._lowPerfFrames > 45 && this.currentDpr > 0.75) {
+        this.currentDpr = this.currentDpr > 1 ? 1 : .75;
         this._shadowEveryNFrames = 3;
-        this.renderer.setPixelRatio(1.0);
-        this.renderer.setSize(this._lastViewportW, this._lastViewportH, false);
+        const activeRenderer = this.trackingRenderer || this.renderer;
+        if (!activeRenderer.xr.isPresenting) activeRenderer.setPixelRatio(this.currentDpr);
+        if (this.currentDpr <= .75) activeRenderer.shadowMap.enabled = false;
         this._lowPerfFrames = 0;
       }
     } else {
@@ -600,7 +601,11 @@ export class WeddingARScene {
     this.card.setOpenProgress(snapshot.openProgress);
     this.card.setPage2FlipProgress(snapshot.page2FlipProgress || 0);
     this.card.setPage3FlipProgress(snapshot.page3FlipProgress || 0);
-    this.haldiScene.update(snapshot.page2FlipProgress || 0,snapshot.page3FlipProgress || 0,snapshot.opacity);
+    if (snapshot.page2FlipProgress > 0 && !this.haldiScene) {
+      this.haldiScene = createHaldiScene();
+      this.floatGroup.add(this.haldiScene.group);
+    }
+    this.haldiScene?.update(snapshot.page2FlipProgress || 0,snapshot.page3FlipProgress || 0,snapshot.opacity);
 
     // Couple springy pop-out rise from inside Page 1 (fades smoothly as Page 1 flips to Page 2)
     const coupleAlpha = opacity * (snapshot.page1CoupleOpacity ?? 1.0);
@@ -676,7 +681,11 @@ export class WeddingARScene {
     this.celebration.update(dtSec, timeSec, showAura, opacity);
 
     // Update Page 2 Jungle scenery + 10s running animals & flapping birds
-    this.jungleScene.update(
+    if (snapshot.page3FlipProgress > 0 && !this.jungleScene) {
+      this.jungleScene = new JungleScene(this.config);
+      this.floatGroup.add(this.jungleScene.group);
+    }
+    this.jungleScene?.update(
       snapshot.page3FlipProgress || 0,
       snapshot.wildlifeElapsedSec || 0,
       snapshot.wildlifeDurationSec || 10.0,
@@ -720,8 +729,8 @@ export class WeddingARScene {
     this._reticleSweepGeo?.dispose();
     this._reticleSweepMat?.dispose();
     this.celebration.dispose();
-    this.haldiScene.dispose();
-    this.jungleScene.dispose();
+    this.haldiScene?.dispose();
+    this.jungleScene?.dispose();
     this._shadowGeo.dispose();
     this._shadowMat.dispose();
     this.renderer.dispose();

@@ -334,7 +334,7 @@ class WeddingWebARApp {
 
   async _startMindARFallback() {
     try {
-      await this.assetsPromise;
+      // Start the camera and image tracker while the invitation downloads.
       this.lastFrameMs = performance.now();
       this.permScreenEl.classList.add('hidden');
       this.videoEl.classList.add('hidden');

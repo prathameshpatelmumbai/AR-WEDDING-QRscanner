@@ -23,8 +23,6 @@ export class MindARFallbackController {
 
   async start(arScene) {
     const targetSrc = this.config.tracking.mindar.targetSrc;
-    const response = await fetch(targetSrc);
-    if (!response.ok) throw new Error('The invitation tracking target could not be loaded.');
     const { MindARThree } = await import('../vendor/mindar/mindar-image-three.prod.js');
     this.arScene = arScene;
     const mind = this.mindarThree = new MindARThree({
@@ -60,10 +58,11 @@ export class MindARFallbackController {
     mind.scene.add(this.renderAnchor);
     mind.scene.environment = arScene.scene.environment;
     mind.scene.environmentIntensity = arScene.scene.environmentIntensity;
-    mind.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    mind.renderer.setPixelRatio(arScene.currentDpr);
+    arScene.trackingRenderer = mind.renderer;
     mind.renderer.toneMapping = arScene.renderer.toneMapping;
     mind.renderer.toneMappingExposure = arScene.renderer.toneMappingExposure;
-    mind.renderer.shadowMap.enabled = true;
+    mind.renderer.shadowMap.enabled = arScene.renderer.shadowMap.enabled;
     mind.renderer.shadowMap.type = THREE.PCFShadowMap;
     arScene.externalRenderer = true;
     arScene.canvas.classList.add('hidden');
@@ -129,6 +128,7 @@ export class MindARFallbackController {
       this.mindarThree = null;
     }
     if (this.arScene) {
+      this.arScene.trackingRenderer = null;
       this.arScene.externalRenderer = false;
       this.arScene.canvas.classList.remove('hidden');
     }
