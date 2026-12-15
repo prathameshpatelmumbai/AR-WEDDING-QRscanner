@@ -48,7 +48,7 @@
     "continuity": {
       "enabled": true
     },
-    "useXr8Slam": false
+    "useXr8Slam": true
   },
   "animations": {
     "cardGrowDurationSec": 1.2,

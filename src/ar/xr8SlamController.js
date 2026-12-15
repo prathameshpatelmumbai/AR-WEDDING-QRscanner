@@ -16,11 +16,11 @@ export class XR8SlamController {
     this.arScene = null;
     this.callbacks = {};
 
-    this.cameraPosition = new THREE.Vector3(0, 1.2, 0);
+    this.cameraPosition = new THREE.Vector3(0, 0.48, 0);
     this.cameraQuaternion = new THREE.Quaternion();
     this.trackingStatus = 'INITIALIZING';
     this.trackingReason = 'INITIALIZING';
-    this.lastHitDistance = 0.45;
+    this.lastHitDistance = 0.52;
     this.surfaceConfidence = 0;
     this.surfaceLocked = false;
     this.lastMeanLuma = 128;
@@ -164,7 +164,7 @@ export class XR8SlamController {
         const h = canvasHeight || sz.height;
         try {
           XR8.XrController.updateCameraProjectionMatrix({
-            origin: { x: 0, y: 1.2, z: 0 },
+            origin: { x: 0, y: 0.48, z: 0 },
             facing: { x: 0, y: 0, z: 0, w: 1 },
             cam: {
               pixelRectWidth: w,
@@ -181,6 +181,33 @@ export class XR8SlamController {
           notifiedReady = true;
           self.running = true;
           self.callbacks.onCameraReady?.();
+        }
+      },
+      onCameraStatusChange: ({ status, stream }) => {
+        if (status !== 'hasStream' || !stream) return;
+        const track = stream.getVideoTracks?.()[0];
+        if (!track || typeof track.applyConstraints !== 'function') return;
+        try {
+          const caps = track.getCapabilities?.() || {};
+          const constraints = {
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+            aspectRatio: { ideal: 16 / 9 },
+          };
+          if (caps.zoom && typeof caps.zoom.min === 'number' && typeof caps.zoom.max === 'number') {
+            constraints.advanced = [{ zoom: Math.max(caps.zoom.min, Math.min(caps.zoom.max, 1.0)) }];
+          }
+          track.applyConstraints(constraints).catch(() => {
+            if (caps.zoom && typeof caps.zoom.min === 'number' && typeof caps.zoom.max === 'number') {
+              track
+                .applyConstraints({
+                  advanced: [{ zoom: Math.max(caps.zoom.min, Math.min(caps.zoom.max, 1.0)) }],
+                })
+                .catch(() => {});
+            }
+          });
+        } catch {
+          // Ignore unsupported hardware constraints
         }
       },
       onDeviceOrientationChange: () => {
@@ -381,38 +408,43 @@ export class XR8SlamController {
     if (this.lastMeanLuma < 14) {
       reason = 'dark';
       this.surfaceConfidence = Math.max(0, this.surfaceConfidence - dtSec * 1.4);
-    } else if (downDot < 0.12 && !bestHit) {
+    } else if (downDot < 0.22) {
       reason = 'tilt';
       this.surfaceConfidence = Math.max(0, this.surfaceConfidence - dtSec * 1.6);
-    } else if (bestHit) {
-      hitDistance = THREE.MathUtils.clamp(bestHit.distance, 0.18, 3.2);
-      this.lastHitDistance = this.lastHitDistance * 0.55 + hitDistance * 0.45;
+    } else if (bestHit && (bestHit.type === 'DETECTED_SURFACE' || bestHit.type === 'ESTIMATED_SURFACE' || bestHit.distance <= 1.2)) {
+      const clampedHitDist = THREE.MathUtils.clamp(bestHit.distance, 0.32, 0.85);
+      this.lastHitDistance = this.lastHitDistance * 0.5 + clampedHitDist * 0.5;
       const flat = computeHorizontalSurfacePose(
         this.cameraQuaternion,
         { hitDistanceMeters: this.lastHitDistance, cameraWorldPos: this.cameraPosition },
         true
       );
-      const hitPos = new THREE.Vector3(bestHit.position.x, bestHit.position.y, bestHit.position.z);
+      const rawPos = new THREE.Vector3(bestHit.position.x, bestHit.position.y, bestHit.position.z);
+      const hitDir = rawPos.sub(this.cameraPosition);
+      const hitPos =
+        hitDir.lengthSq() > 1e-5
+          ? this.cameraPosition.clone().addScaledVector(hitDir.normalize(), this.lastHitDistance)
+          : flat.position;
       pose = {
         position: hitPos,
         quaternion: flat.quaternion,
         downDot,
         hitDistance: this.lastHitDistance,
       };
-      const rate = bestHit.type === 'DETECTED_SURFACE' ? 1.8 : bestHit.type === 'ESTIMATED_SURFACE' ? 1.45 : 0.95;
+      const rate = bestHit.type === 'DETECTED_SURFACE' ? 1.65 : bestHit.type === 'ESTIMATED_SURFACE' ? 1.35 : 0.9;
       this.surfaceConfidence = Math.min(1, this.surfaceConfidence + dtSec * rate);
-    } else if (this.trackingStatus === 'NORMAL' && downDot >= 0.16) {
+    } else if (this.trackingStatus === 'NORMAL' && downDot >= 0.24) {
       const est = computeHorizontalSurfacePose(
         this.cameraQuaternion,
-        { surfaceY: 0, cameraWorldPos: this.cameraPosition, minDistance: 0.20, maxDistance: 2.8 },
+        { surfaceY: 0, cameraWorldPos: this.cameraPosition, minDistance: 0.32, maxDistance: 0.85 },
         true
       );
       this.lastHitDistance = est.hitDistance;
       pose = est;
-      this.surfaceConfidence = Math.min(1, this.surfaceConfidence + dtSec * 1.15);
+      this.surfaceConfidence = Math.min(1, this.surfaceConfidence + dtSec * 1.1);
     } else {
       reason = 'moving';
-      this.surfaceConfidence = Math.max(0, this.surfaceConfidence - dtSec * 0.6);
+      this.surfaceConfidence = Math.max(0, this.surfaceConfidence - dtSec * 0.65);
     }
 
     if (!pose) {
