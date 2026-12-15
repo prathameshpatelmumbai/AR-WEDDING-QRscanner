@@ -68,17 +68,21 @@ function drawFiligreeCorner(ctx, x, y, sx, sy, color) {
   ctx.restore();
 }
 
-function makeStandeeFaceTextures() {
+function makeStandeeFaceTextures(maxAnisotropy = 16) {
+  const S = 4; // 2048 x 2800 ultra-crisp 4K-tier standee text
   const w = 512;
   const h = 700;
   const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
+  canvas.width = w * S;
+  canvas.height = h * S;
   const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.scale(S, S);
 
-  const gold = '#B68A40';
-  const ink = '#462E1C';
-  const softInk = '#6B4B33';
+  const gold = '#9C7228';
+  const ink = '#2F1B0C';
+  const softInk = '#4E331E';
 
   // Warm champagne-ivory parchment card matching reference easel
   const bg = ctx.createRadialGradient(w * 0.5, h * 0.45, 30, w * 0.5, h * 0.5, h * 0.65);
@@ -142,7 +146,10 @@ function makeStandeeFaceTextures() {
 
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 4;
+  map.anisotropy = maxAnisotropy;
+  map.generateMipmaps = true;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.magFilter = THREE.LinearFilter;
   return map;
 }
 
@@ -213,7 +220,7 @@ function addFloralAccentCluster(parent, center, scale, mats, geos, rng) {
  * with corner rose & foliage accents matching the reference photo.
  * Anchored with bottom at y = 0 in Three.js Y-up coordinates.
  */
-export function createRitikaJeetStandee() {
+export function createRitikaJeetStandee(maxAnisotropy = 16) {
   const group = new THREE.Group();
   group.name = 'RitikaWedsJeetStandee';
 
@@ -223,7 +230,7 @@ export function createRitikaJeetStandee() {
   const rim = 0.0016;
   const tiltRad = -0.19; // gentle backward easel lean (~11 deg)
 
-  const faceTex = makeStandeeFaceTextures();
+  const faceTex = makeStandeeFaceTextures(maxAnisotropy);
 
   const goldMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color('#CFA252'),

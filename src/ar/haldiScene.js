@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // Reference-inspired volumetric haldi decor. Y-up, with the front toward +Z.
-export function createHaldiScene() {
+export function createHaldiScene(maxAnisotropy = 16) {
   const group=new THREE.Group();group.name='HaldiCeremonyPage';
   const decor=new THREE.Group();decor.name='HaldiBackdropAndSofa';group.add(decor);
   const materials=[],textures=[];
@@ -92,15 +92,17 @@ export function createHaldiScene() {
   const arch=(w,h)=>{const s=new THREE.Shape();s.moveTo(-w/2,0);s.lineTo(w/2,0);s.lineTo(w/2,h-w/2);s.absarc(0,h-w/2,w/2,0,Math.PI,false);s.lineTo(-w/2,0);return s;};
   add(standee,new THREE.ExtrudeGeometry(arch(.67,1.22),{depth:.035,bevelEnabled:true,bevelSegments:2,steps:1,bevelSize:.012,bevelThickness:.008,curveSegments:24}),gold,0,.35,0);
   add(standee,new THREE.ShapeGeometry(arch(.615,1.16),24),cream,0,.38,.048);
-  const canvas=document.createElement('canvas');canvas.width=768;canvas.height=1024;
-  const ctx=canvas.getContext('2d');ctx.clearRect(0,0,768,1024);ctx.textAlign='center';ctx.fillStyle='#76511f';
-  ctx.font='500 66px Georgia, serif';ctx.fillText('HALDI',384,360);
-  ctx.font='italic 62px Georgia, serif';ctx.fillText('Ceremony',384,452);
-  ctx.fillStyle='#ab8029';ctx.fillRect(224,515,320,3);
-  ctx.fillStyle='#63451b';ctx.font='bold 98px Georgia, serif';ctx.fillText('11 AM',384,660);
-  const tex=new THREE.CanvasTexture(canvas);tex.colorSpace=THREE.SRGBColorSpace;textures.push(tex);
-  const textMat=new THREE.MeshStandardMaterial({map:tex,transparent:true,roughness:1,depthWrite:false});materials.push(textMat);
-  add(standee,new THREE.PlaneGeometry(.57,.99),textMat,0,.93,.052);
+  const S=3; // 2304 x 3072 crisp serif resolution for Haldi standee
+  const canvas=document.createElement('canvas');canvas.width=768*S;canvas.height=1024*S;
+  const ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.scale(S,S);
+  ctx.clearRect(0,0,768,1024);ctx.textAlign='center';ctx.fillStyle='#4B2F0E';
+  ctx.font='600 68px Georgia, serif';ctx.fillText('HALDI',384,360);
+  ctx.font='italic 64px Georgia, serif';ctx.fillText('Ceremony',384,452);
+  ctx.fillStyle='#9C6D18';ctx.fillRect(216,514,336,4);
+  ctx.fillStyle='#3D2409';ctx.font='bold 100px Georgia, serif';ctx.fillText('11 AM',384,660);
+  const tex=new THREE.CanvasTexture(canvas);tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=maxAnisotropy;tex.generateMipmaps=true;tex.minFilter=THREE.LinearMipmapLinearFilter;tex.magFilter=THREE.LinearFilter;textures.push(tex);
+  const textMat=new THREE.MeshStandardMaterial({map:tex,transparent:true,alphaTest:0.06,roughness:0.9,depthWrite:false});materials.push(textMat);
+  add(standee,new THREE.PlaneGeometry(.57,.99),textMat,0,.93,.053);
   bouquet(-1.64,1.52,.57,.17);
 
   // Batch hundreds of dimensional petals into three draw calls.

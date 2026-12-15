@@ -9,6 +9,7 @@ import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 export class AssetPreloader {
   constructor(renderer, config) {
     this.config = config;
+    this.maxAnisotropy = Math.min(16, renderer?.capabilities?.getMaxAnisotropy?.() || 8);
     this.gltfLoader = new GLTFLoader();
 
     this.dracoLoader = new DRACOLoader();
@@ -42,10 +43,10 @@ export class AssetPreloader {
 
     const displayMode = this.config.models?.coupleDisplayMode || 'models';
     const cutoutUrl = this.config.models?.coupleCutout;
-    const mobile = window.matchMedia('(pointer: coarse)').matches || navigator.connection?.saveData;
+    const saveData = Boolean(navigator.connection?.saveData);
     const models = this.config.models;
-    const mandapUrl = (mobile && models?.mobileMandap) || models?.mandap;
-    const coverUrl = (mobile && models?.mobileCover) || models?.cover;
+    const mandapUrl = (saveData && models?.mobileMandap) || models?.mandap;
+    const coverUrl = (saveData && models?.mobileCover) || models?.cover;
     const entries = displayMode === 'mandap' && mandapUrl
       ? [
           ['mandap', mandapUrl, 'raw-glb-shadow'],
@@ -135,6 +136,15 @@ export class AssetPreloader {
                 if (normalizeHeight && typeof mat.envMapIntensity === 'number') {
                   mat.envMapIntensity = 0.9;
                 }
+                for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap']) {
+                  const tex = mat[key];
+                  if (tex && tex.isTexture) {
+                    tex.anisotropy = this.maxAnisotropy;
+                    tex.minFilter = THREE.LinearMipmapLinearFilter;
+                    tex.magFilter = THREE.LinearFilter;
+                    tex.needsUpdate = true;
+                  }
+                }
                 materials.push(mat);
               }
             }
@@ -205,7 +215,7 @@ export class AssetPreloader {
         url,
         (tex) => {
           tex.colorSpace = THREE.SRGBColorSpace;
-          tex.anisotropy = 4;
+          tex.anisotropy = this.maxAnisotropy;
           tex.generateMipmaps = true;
           tex.minFilter = THREE.LinearMipmapLinearFilter;
           tex.magFilter = THREE.LinearFilter;

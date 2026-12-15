@@ -31,8 +31,9 @@ export class WeddingARScene {
       antialias: !smallDevice,
       powerPreference: 'high-performance',
     });
-    this.maxDpr = Math.min(window.devicePixelRatio || 1, smallDevice ? 1 : 1.5);
+    this.maxDpr = Math.min(window.devicePixelRatio || 1, smallDevice ? 2.0 : 3.0);
     this.currentDpr = this.maxDpr;
+    this.maxAnisotropy = Math.min(16, this.renderer.capabilities.getMaxAnisotropy?.() || 8);
     this.renderer.setPixelRatio(this.currentDpr);
     this.renderer.setClearColor(0x000000, 0);
     // Keep real-time model shadows active across all phones for grounded realism
@@ -95,7 +96,7 @@ export class WeddingARScene {
     this.pinchGroup.add(this.floatGroup);
 
     // Invitation Card
-    this.card = createInvitationCard(config);
+    this.card = createInvitationCard(config, this.maxAnisotropy);
     this.floatGroup.add(this.card.group);
 
     // Couple Stage (rises along +Z out of opened card; rotated +90 deg X so model +Y -> QR +Z)
@@ -117,7 +118,7 @@ export class WeddingARScene {
     this.brideAsset = null;
     if (config.models?.coupleDisplayMode === 'mandap') {
       this.coupleAlignGroup.position.set(0, 0, 0.0022);
-      this.page1Standee = createRitikaJeetStandee();
+      this.page1Standee = createRitikaJeetStandee(this.maxAnisotropy);
       this.page1Standee.group.position.set(-0.051, 0, 0.013);
       this.page1Standee.group.rotation.y = 0.26;
       this.coupleSpinGroup.add(this.page1Standee.group);
@@ -578,8 +579,8 @@ export class WeddingARScene {
     this._emaFrameMs = this._emaFrameMs * 0.92 + frameMs * 0.08;
     if (this._emaFrameMs > 25) {
       this._lowPerfFrames += 1;
-      if (this._lowPerfFrames > 45 && this.currentDpr > 0.75) {
-        this.currentDpr = this.currentDpr > 1 ? 1 : .75;
+      if (this._lowPerfFrames > 45 && this.currentDpr > 1.25) {
+        this.currentDpr = this.currentDpr > 2.25 ? 2.0 : this.currentDpr > 1.75 ? 1.5 : 1.25;
         this._shadowEveryNFrames = 3;
         const activeRenderer = this.trackingRenderer || this.renderer;
         if (!activeRenderer.xr.isPresenting) activeRenderer.setPixelRatio(this.currentDpr);
@@ -643,7 +644,7 @@ export class WeddingARScene {
     this.card.setPage2FlipProgress(snapshot.page2FlipProgress || 0);
     this.card.setPage3FlipProgress(snapshot.page3FlipProgress || 0);
     if (snapshot.page2FlipProgress > 0 && !this.haldiScene) {
-      this.haldiScene = createHaldiScene();
+      this.haldiScene = createHaldiScene(this.maxAnisotropy);
       this.floatGroup.add(this.haldiScene.group);
     }
     this.haldiScene?.update(snapshot.page2FlipProgress || 0,snapshot.page3FlipProgress || 0,snapshot.opacity);

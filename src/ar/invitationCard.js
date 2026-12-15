@@ -116,18 +116,22 @@ function wrapTextLines(ctx, text, maxWidth) {
   return lines;
 }
 
-function createCanvas(w = 1008, h = 768) {
+function createCanvas(w = 1008, h = 768, scale = 1) {
   const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  return { canvas, ctx: canvas.getContext('2d') };
+  canvas.width = Math.round(w * scale);
+  canvas.height = Math.round(h * scale);
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  if (scale !== 1) ctx.scale(scale, scale);
+  return { canvas, ctx };
 }
 
-function makeFrontCoverTextures(config) {
+function makeFrontCoverTextures(config, maxAnisotropy = 16) {
   const w = 1008;
   const h = 768;
-  const { canvas, ctx } = createCanvas(w, h);
-  const { canvas: metalCanvas, ctx: mCtx } = createCanvas(w, h);
+  const { canvas, ctx } = createCanvas(w, h, 2.5); // 2520 x 1920 crisp cover print
+  const { canvas: metalCanvas, ctx: mCtx } = createCanvas(w, h, 1.5);
 
   const maroon = config.colors?.maroon || '#6E0E24';
   const deepMaroon = config.colors?.deepMaroon || '#3E0614';
@@ -211,10 +215,12 @@ function makeFrontCoverTextures(config) {
 
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 4;
+  map.anisotropy = maxAnisotropy;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.magFilter = THREE.LinearFilter;
 
   const metalnessMap = new THREE.CanvasTexture(metalCanvas);
-  metalnessMap.anisotropy = 4;
+  metalnessMap.anisotropy = maxAnisotropy;
 
   return { map, metalnessMap };
 }
@@ -247,10 +253,10 @@ function drawScatteredPetals(ctx, w, h) {
   ctx.restore();
 }
 
-function makeInsideLeftTexture(config) {
+function makeInsideLeftTexture(config, maxAnisotropy = 16) {
   const w = 1008;
   const h = 768;
-  const { canvas, ctx } = createCanvas(w, h);
+  const { canvas, ctx } = createCanvas(w, h, 2);
 
   const gold = config.colors?.gold || '#C9A256';
   const grad = ctx.createRadialGradient(w * 0.5, h * 0.48, 60, w * 0.5, h * 0.5, w * 0.65);
@@ -270,15 +276,15 @@ function makeInsideLeftTexture(config) {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = maxAnisotropy;
   return tex;
 }
 
-function makeInsideRightTextures(config) {
+function makeInsideRightTextures(config, maxAnisotropy = 16) {
   const w = 1008;
   const h = 768;
-  const { canvas, ctx } = createCanvas(w, h);
-  const { canvas: metalCanvas, ctx: mCtx } = createCanvas(w, h);
+  const { canvas, ctx } = createCanvas(w, h, 2.5);
+  const { canvas: metalCanvas, ctx: mCtx } = createCanvas(w, h, 1.5);
 
   const gold = '#C9A256';
 
@@ -320,25 +326,24 @@ function makeInsideRightTextures(config) {
 
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 4;
+  map.anisotropy = maxAnisotropy;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.magFilter = THREE.LinearFilter;
 
   const metalnessMap = new THREE.CanvasTexture(metalCanvas);
-  metalnessMap.anisotropy = 4;
+  metalnessMap.anisotropy = maxAnisotropy;
 
   return { map, metalnessMap };
 }
 
-function makePage2JungleTextures(config) {
+function makePage2JungleTextures(config, maxAnisotropy = 16) {
   const gold = config.colors?.gold || '#E5B84B';
   const brightGold = config.colors?.brightGold || '#FFD97D';
 
-  // Left spread (seen on the left leaf when Page 1 turns open) - lightweight 720x550 landscape canvas
+  // Left spread (seen on the left leaf when Page 1 turns open) - 2160 x 1650 crisp typography
   const w = 720;
   const h = 550;
-  const leftC = document.createElement('canvas');
-  leftC.width = w;
-  leftC.height = h;
-  const lctx = leftC.getContext('2d');
+  const { canvas: leftC, ctx: lctx } = createCanvas(w, h, 3);
 
   const lbg = lctx.createLinearGradient(0, 0, w, h);
   lbg.addColorStop(0, '#FCF8EB');
@@ -370,11 +375,8 @@ function makePage2JungleTextures(config) {
   lctx.font = 'bold 24px Georgia, serif';
   lctx.fillText('✦  Chapter Three  ✦', w * 0.5, 456);
 
-  // Right base meadow (Jungle 3D scene ground plane revealed under Page 1)
-  const rightC = document.createElement('canvas');
-  rightC.width = w;
-  rightC.height = h;
-  const rctx = rightC.getContext('2d');
+  // Right base meadow (Jungle 3D scene ground plane revealed under Page 1) - 1440 x 1100
+  const { canvas: rightC, ctx: rctx } = createCanvas(w, h, 2);
 
   const meadowGrad = rctx.createRadialGradient(w * 0.5, h * 0.52, 24, w * 0.5, h * 0.5, w * 0.65);
   meadowGrad.addColorStop(0, '#5A8F49');
@@ -406,8 +408,10 @@ function makePage2JungleTextures(config) {
 
   const page2LeftMap = new THREE.CanvasTexture(leftC);
   page2LeftMap.colorSpace = THREE.SRGBColorSpace;
+  page2LeftMap.anisotropy = maxAnisotropy;
   const page2RightMap = new THREE.CanvasTexture(rightC);
   page2RightMap.colorSpace = THREE.SRGBColorSpace;
+  page2RightMap.anisotropy = maxAnisotropy;
   return { page2LeftMap, page2RightMap };
 }
 
@@ -417,7 +421,7 @@ function makePage2JungleTextures(config) {
  * - Cover opens to reveal Page 1 (couple & wedding details)
  * - Page 1 reveals Haldi after 15s; its leaf reveals the jungle after another 15s
  */
-export function createInvitationCard(config) {
+export function createInvitationCard(config, maxAnisotropy = 16) {
   const width = config.qr?.cardWidthMeters ?? 0.148;
   const height = config.qr?.cardHeightMeters ?? 0.113;
   const thickness = 0.0020;
@@ -425,10 +429,10 @@ export function createInvitationCard(config) {
   const group = new THREE.Group();
   group.name = 'InvitationCard';
 
-  const { map: coverFrontMap, metalnessMap: coverFrontMetal } = makeFrontCoverTextures(config);
-  const insideLeftMap = makeInsideLeftTexture(config);
-  const { map: insideRightMap, metalnessMap: insideRightMetal } = makeInsideRightTextures(config);
-  const { page2LeftMap, page2RightMap } = makePage2JungleTextures(config);
+  const { map: coverFrontMap, metalnessMap: coverFrontMetal } = makeFrontCoverTextures(config, maxAnisotropy);
+  const insideLeftMap = makeInsideLeftTexture(config, maxAnisotropy);
+  const { map: insideRightMap, metalnessMap: insideRightMetal } = makeInsideRightTextures(config, maxAnisotropy);
+  const { page2LeftMap, page2RightMap } = makePage2JungleTextures(config, maxAnisotropy);
 
   const maroonEdgeMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(config.colors?.deepMaroon || '#3E0614'),
