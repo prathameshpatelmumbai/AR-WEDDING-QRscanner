@@ -22,8 +22,17 @@ export class WeddingARScene {
     this.canvas = canvas;
     this.config = config;
 
-    const smallDevice = (navigator.deviceMemory > 0 && navigator.deviceMemory <= 4)
-      || (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 4);
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+    const isIOS =
+      /iP(hone|ad|od)/i.test(ua) ||
+      (typeof navigator !== 'undefined' &&
+        navigator.platform === 'MacIntel' &&
+        navigator.maxTouchPoints > 1);
+    const smallDevice =
+      !isIOS &&
+      ((navigator.deviceMemory > 0 && navigator.deviceMemory <= 4) ||
+        (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 4));
+    this._isIOS = isIOS;
     this._smallDevice = smallDevice;
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -33,7 +42,7 @@ export class WeddingARScene {
     });
     this.maxDpr = Math.min(window.devicePixelRatio || 1, smallDevice ? 2.0 : 3.0);
     this.currentDpr = this.maxDpr;
-    this.maxAnisotropy = Math.min(16, this.renderer.capabilities.getMaxAnisotropy?.() || 8);
+    this.maxAnisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy?.() || 8);
     this.renderer.setPixelRatio(this.currentDpr);
     this.renderer.setClearColor(0x000000, 0);
     // Keep real-time model shadows active across all phones for grounded realism
@@ -586,13 +595,18 @@ export class WeddingARScene {
   _adaptPerformance(dtSec) {
     const frameMs = Math.min(100, dtSec * 1000);
     this._emaFrameMs = this._emaFrameMs * 0.92 + frameMs * 0.08;
-    if (this._emaFrameMs > 25) {
+    // Allow normal 30fps AR camera sync (~33ms) without dropping Retina DPR on iOS Safari
+    const minRetinaDpr = (window.devicePixelRatio || 1) >= 2 ? 2.0 : 1.5;
+    if (this._emaFrameMs > 46) {
       this._lowPerfFrames += 1;
-      if (this._lowPerfFrames > 45 && this.currentDpr > 1.25) {
-        this.currentDpr = this.currentDpr > 2.25 ? 2.0 : this.currentDpr > 1.75 ? 1.5 : 1.25;
+      if (this._lowPerfFrames > 45 && this.currentDpr > minRetinaDpr) {
+        this.currentDpr = Math.max(minRetinaDpr, this.currentDpr - 0.5);
         this._shadowEveryNFrames = 3;
         const activeRenderer = this.trackingRenderer || this.renderer;
-        if (!activeRenderer.xr.isPresenting) activeRenderer.setPixelRatio(this.currentDpr);
+        if (!activeRenderer.xr.isPresenting) {
+          activeRenderer.setPixelRatio(this.currentDpr);
+          activeRenderer.setSize(this._lastViewportW, this._lastViewportH, false);
+        }
         this._lowPerfFrames = 0;
       }
     } else {

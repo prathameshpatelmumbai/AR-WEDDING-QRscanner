@@ -68,17 +68,19 @@ function drawFiligreeCorner(ctx, x, y, sx, sy, color) {
   ctx.restore();
 }
 
-function makeStandeeFaceTextures(maxAnisotropy = 16) {
-  const S = 4; // 2048 x 2800 ultra-crisp 4K-tier standee text
+function makeStandeeFaceTextures(maxAnisotropy = 8) {
+  // Power-of-two 2048x2048 texture guarantees native hardware mipmaps on iOS Metal WebGL without NPOT blur
   const w = 512;
   const h = 700;
+  const texW = 2048;
+  const texH = 2048;
   const canvas = document.createElement('canvas');
-  canvas.width = w * S;
-  canvas.height = h * S;
+  canvas.width = texW;
+  canvas.height = texH;
   const ctx = canvas.getContext('2d');
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  ctx.scale(S, S);
+  ctx.scale(texW / w, texH / h);
 
   const gold = '#9C7228';
   const ink = '#2F1B0C';

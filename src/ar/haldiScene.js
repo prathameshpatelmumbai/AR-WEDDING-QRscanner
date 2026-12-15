@@ -92,9 +92,9 @@ export function createHaldiScene(maxAnisotropy = 16) {
   const arch=(w,h)=>{const s=new THREE.Shape();s.moveTo(-w/2,0);s.lineTo(w/2,0);s.lineTo(w/2,h-w/2);s.absarc(0,h-w/2,w/2,0,Math.PI,false);s.lineTo(-w/2,0);return s;};
   add(standee,new THREE.ExtrudeGeometry(arch(.67,1.22),{depth:.035,bevelEnabled:true,bevelSegments:2,steps:1,bevelSize:.012,bevelThickness:.008,curveSegments:24}),gold,0,.35,0);
   add(standee,new THREE.ShapeGeometry(arch(.615,1.16),24),cream,0,.38,.048);
-  const S=3; // 2304 x 3072 crisp serif resolution for Haldi standee
-  const canvas=document.createElement('canvas');canvas.width=768*S;canvas.height=1024*S;
-  const ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.scale(S,S);
+  // Power-of-two 2048x2048 canvas ensures native mip0 sharpness on iOS Safari Metal WebGL
+  const canvas=document.createElement('canvas');canvas.width=2048;canvas.height=2048;
+  const ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.scale(2048/768,2048/1024);
   ctx.clearRect(0,0,768,1024);ctx.textAlign='center';ctx.fillStyle='#4B2F0E';
   ctx.font='600 68px Georgia, serif';ctx.fillText('HALDI',384,360);
   ctx.font='italic 64px Georgia, serif';ctx.fillText('Ceremony',384,452);

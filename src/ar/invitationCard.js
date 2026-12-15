@@ -116,22 +116,22 @@ function wrapTextLines(ctx, text, maxWidth) {
   return lines;
 }
 
-function createCanvas(w = 1008, h = 768, scale = 1) {
+function createCanvas(w = 1008, h = 768, targetW = w, targetH = h) {
   const canvas = document.createElement('canvas');
-  canvas.width = Math.round(w * scale);
-  canvas.height = Math.round(h * scale);
+  canvas.width = targetW;
+  canvas.height = targetH;
   const ctx = canvas.getContext('2d');
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  if (scale !== 1) ctx.scale(scale, scale);
+  if (targetW !== w || targetH !== h) ctx.scale(targetW / w, targetH / h);
   return { canvas, ctx };
 }
 
-function makeFrontCoverTextures(config, maxAnisotropy = 16) {
+function makeFrontCoverTextures(config, maxAnisotropy = 8) {
   const w = 1008;
   const h = 768;
-  const { canvas, ctx } = createCanvas(w, h, 2.5); // 2520 x 1920 crisp cover print
-  const { canvas: metalCanvas, ctx: mCtx } = createCanvas(w, h, 1.5);
+  const { canvas, ctx } = createCanvas(w, h, 2048, 2048); // Power-of-two 2K crisp cover print
+  const { canvas: metalCanvas, ctx: mCtx } = createCanvas(w, h, 1024, 1024);
 
   const maroon = config.colors?.maroon || '#6E0E24';
   const deepMaroon = config.colors?.deepMaroon || '#3E0614';
@@ -253,10 +253,10 @@ function drawScatteredPetals(ctx, w, h) {
   ctx.restore();
 }
 
-function makeInsideLeftTexture(config, maxAnisotropy = 16) {
+function makeInsideLeftTexture(config, maxAnisotropy = 8) {
   const w = 1008;
   const h = 768;
-  const { canvas, ctx } = createCanvas(w, h, 2);
+  const { canvas, ctx } = createCanvas(w, h, 2048, 1024);
 
   const gold = config.colors?.gold || '#C9A256';
   const grad = ctx.createRadialGradient(w * 0.5, h * 0.48, 60, w * 0.5, h * 0.5, w * 0.65);
@@ -280,11 +280,11 @@ function makeInsideLeftTexture(config, maxAnisotropy = 16) {
   return tex;
 }
 
-function makeInsideRightTextures(config, maxAnisotropy = 16) {
+function makeInsideRightTextures(config, maxAnisotropy = 8) {
   const w = 1008;
   const h = 768;
-  const { canvas, ctx } = createCanvas(w, h, 2.5);
-  const { canvas: metalCanvas, ctx: mCtx } = createCanvas(w, h, 1.5);
+  const { canvas, ctx } = createCanvas(w, h, 2048, 2048);
+  const { canvas: metalCanvas, ctx: mCtx } = createCanvas(w, h, 1024, 1024);
 
   const gold = '#C9A256';
 
@@ -336,14 +336,14 @@ function makeInsideRightTextures(config, maxAnisotropy = 16) {
   return { map, metalnessMap };
 }
 
-function makePage2JungleTextures(config, maxAnisotropy = 16) {
+function makePage2JungleTextures(config, maxAnisotropy = 8) {
   const gold = config.colors?.gold || '#E5B84B';
   const brightGold = config.colors?.brightGold || '#FFD97D';
 
-  // Left spread (seen on the left leaf when Page 1 turns open) - 2160 x 1650 crisp typography
+  // Left spread (seen on the left leaf when Page 1 turns open) - Power-of-two 2048 x 1024 crisp typography
   const w = 720;
   const h = 550;
-  const { canvas: leftC, ctx: lctx } = createCanvas(w, h, 3);
+  const { canvas: leftC, ctx: lctx } = createCanvas(w, h, 2048, 1024);
 
   const lbg = lctx.createLinearGradient(0, 0, w, h);
   lbg.addColorStop(0, '#FCF8EB');
@@ -375,8 +375,8 @@ function makePage2JungleTextures(config, maxAnisotropy = 16) {
   lctx.font = 'bold 24px Georgia, serif';
   lctx.fillText('✦  Chapter Three  ✦', w * 0.5, 456);
 
-  // Right base meadow (Jungle 3D scene ground plane revealed under Page 1) - 1440 x 1100
-  const { canvas: rightC, ctx: rctx } = createCanvas(w, h, 2);
+  // Right base meadow (Jungle 3D scene ground plane revealed under Page 1) - Power-of-two 1024 x 1024
+  const { canvas: rightC, ctx: rctx } = createCanvas(w, h, 1024, 1024);
 
   const meadowGrad = rctx.createRadialGradient(w * 0.5, h * 0.52, 24, w * 0.5, h * 0.5, w * 0.65);
   meadowGrad.addColorStop(0, '#5A8F49');

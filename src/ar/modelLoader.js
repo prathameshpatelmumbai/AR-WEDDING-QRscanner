@@ -9,7 +9,7 @@ import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 export class AssetPreloader {
   constructor(renderer, config) {
     this.config = config;
-    this.maxAnisotropy = Math.min(16, renderer?.capabilities?.getMaxAnisotropy?.() || 8);
+    this.maxAnisotropy = Math.min(8, renderer?.capabilities?.getMaxAnisotropy?.() || 8);
     this.gltfLoader = new GLTFLoader();
 
     this.dracoLoader = new DRACOLoader();
@@ -44,9 +44,16 @@ export class AssetPreloader {
     const displayMode = this.config.models?.coupleDisplayMode || 'models';
     const cutoutUrl = this.config.models?.coupleCutout;
     const saveData = Boolean(navigator.connection?.saveData);
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+    const isIOS =
+      /iP(hone|ad|od)/i.test(ua) ||
+      (typeof navigator !== 'undefined' &&
+        navigator.platform === 'MacIntel' &&
+        navigator.maxTouchPoints > 1);
     const models = this.config.models;
+    // Use 2048x2048 sharpened cover-mobile.glb on iOS Safari so Metal GPU keeps full mip0 clarity without 4K VRAM eviction
     const mandapUrl = (saveData && models?.mobileMandap) || models?.mandap;
-    const coverUrl = (saveData && models?.mobileCover) || models?.cover;
+    const coverUrl = ((saveData || isIOS) && models?.mobileCover) || models?.cover;
     const entries = displayMode === 'mandap' && mandapUrl
       ? [
           ['mandap', mandapUrl, 'raw-glb-shadow'],

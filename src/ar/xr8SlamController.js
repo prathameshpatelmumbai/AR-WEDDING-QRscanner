@@ -89,7 +89,7 @@ export class XR8SlamController {
     if (!this.feedCanvas) return { width: 390, height: 844 };
     const cw = window.innerWidth || 390;
     const ch = window.innerHeight || 844;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
     const w = Math.max(1, Math.round(cw * dpr));
     const h = Math.max(1, Math.round(ch * dpr));
     if (this.feedCanvas.width !== w || this.feedCanvas.height !== h) {
@@ -125,9 +125,12 @@ export class XR8SlamController {
 
     // Size the WebGL camera canvas to exact portrait viewport * DPR BEFORE XR8 attaches
     // so GlTextureRenderer never crops a portrait camera feed into default 300x150 (2:1) dimensions!
-    const initialSize = this._syncFeedCanvasSize();
+    this._syncFeedCanvasSize();
     this._onResize = () => {
       const sz = this._syncFeedCanvasSize();
+      const cw = window.innerWidth || 390;
+      const ch = window.innerHeight || 844;
+      this.arScene?.resize(cw, ch, this._syncFovLast, cw / ch);
       try {
         window.XR8?.XrController?.updateCameraProjectionMatrix?.({
           cam: {
@@ -142,6 +145,7 @@ export class XR8SlamController {
       }
     };
     window.addEventListener('resize', this._onResize);
+    window.visualViewport?.addEventListener('resize', this._onResize);
 
     XR8.XrController.configure({
       disableWorldTracking: false,
@@ -476,6 +480,7 @@ export class XR8SlamController {
     this.running = false;
     if (this._onResize && typeof window !== 'undefined') {
       window.removeEventListener('resize', this._onResize);
+      window.visualViewport?.removeEventListener('resize', this._onResize);
       this._onResize = null;
     }
     try {
