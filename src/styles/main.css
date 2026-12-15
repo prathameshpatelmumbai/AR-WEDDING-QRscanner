@@ -54,9 +54,13 @@ body {
   touch-action: none;
 }
 
-.camera-video,
-.xr8-feed-canvas {
+.camera-video {
   object-fit: cover;
+  z-index: 1;
+  background: #0d0205;
+}
+
+.xr8-feed-canvas {
   z-index: 1;
   background: #0d0205;
 }

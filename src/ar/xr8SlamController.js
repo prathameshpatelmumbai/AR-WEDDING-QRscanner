@@ -85,6 +85,20 @@ export class XR8SlamController {
     this.setStage('qr');
   }
 
+  _syncFeedCanvasSize() {
+    if (!this.feedCanvas) return { width: 390, height: 844 };
+    const cw = window.innerWidth || 390;
+    const ch = window.innerHeight || 844;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(1, Math.round(cw * dpr));
+    const h = Math.max(1, Math.round(ch * dpr));
+    if (this.feedCanvas.width !== w || this.feedCanvas.height !== h) {
+      this.feedCanvas.width = w;
+      this.feedCanvas.height = h;
+    }
+    return { width: w, height: h };
+  }
+
   async start({
     feedCanvas,
     arScene,
@@ -109,6 +123,26 @@ export class XR8SlamController {
       onException,
     };
 
+    // Size the WebGL camera canvas to exact portrait viewport * DPR BEFORE XR8 attaches
+    // so GlTextureRenderer never crops a portrait camera feed into default 300x150 (2:1) dimensions!
+    const initialSize = this._syncFeedCanvasSize();
+    this._onResize = () => {
+      const sz = this._syncFeedCanvasSize();
+      try {
+        window.XR8?.XrController?.updateCameraProjectionMatrix?.({
+          cam: {
+            pixelRectWidth: sz.width,
+            pixelRectHeight: sz.height,
+            nearClip: 0.01,
+            farClip: 20,
+          },
+        });
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener('resize', this._onResize);
+
     XR8.XrController.configure({
       disableWorldTracking: false,
       scale: 'responsive',
@@ -125,8 +159,9 @@ export class XR8SlamController {
     const weddingPipelineModule = {
       name: 'wedding-ar-slam-sync',
       onAttach: ({ canvasWidth, canvasHeight }) => {
-        const w = canvasWidth || window.innerWidth || 390;
-        const h = canvasHeight || window.innerHeight || 844;
+        const sz = self._syncFeedCanvasSize();
+        const w = canvasWidth || sz.width;
+        const h = canvasHeight || sz.height;
         try {
           XR8.XrController.updateCameraProjectionMatrix({
             origin: { x: 0, y: 1.2, z: 0 },
@@ -149,11 +184,12 @@ export class XR8SlamController {
         }
       },
       onDeviceOrientationChange: () => {
+        const sz = self._syncFeedCanvasSize();
         try {
           XR8.XrController.updateCameraProjectionMatrix({
             cam: {
-              pixelRectWidth: window.innerWidth || 390,
-              pixelRectHeight: window.innerHeight || 844,
+              pixelRectWidth: sz.width,
+              pixelRectHeight: sz.height,
               nearClip: 0.01,
               farClip: 20,
             },
@@ -406,6 +442,10 @@ export class XR8SlamController {
 
   stop() {
     this.running = false;
+    if (this._onResize && typeof window !== 'undefined') {
+      window.removeEventListener('resize', this._onResize);
+      this._onResize = null;
+    }
     try {
       window.XR8?.stop?.();
       window.XR8?.clearCameraPipelineModules?.();
