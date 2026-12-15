@@ -225,7 +225,10 @@ export class WorldOrientationTracker {
       );
     }
 
-    this.smoothedQuat.slerp(this.rawQuat, adaptiveAlpha).normalize();
+    // The tuning above assumes 60 Hz. Preserve its time response on devices
+    // that deliver orientation events at 30, 90, or 120 Hz.
+    const sampleAlpha = 1 - Math.pow(1 - adaptiveAlpha, dtSec * 60);
+    this.smoothedQuat.slerp(this.rawQuat, sampleAlpha).normalize();
   }
 
   getCameraQuaternion(out = new THREE.Quaternion(), nowMs = performance.now()) {

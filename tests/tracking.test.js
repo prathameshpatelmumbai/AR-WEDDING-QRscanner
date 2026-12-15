@@ -520,6 +520,29 @@ describe('High-Accuracy VIO 6DoF Tracking, Low-Latency IMU & Planar Surface Veri
     expect(angleDiffDeg).toBeLessThan(2.5);
   });
 
+  it('samples a camera frame only once, and samples it again after a session reset', () => {
+    const tracker = new VisualMotionTracker();
+    let frame = 1;
+    let reads = 0;
+    const video = {
+      readyState: 2, videoWidth: 90, videoHeight: 160,
+      getVideoPlaybackQuality: () => ({ totalVideoFrames: frame }),
+    };
+    tracker.ctx = {
+      drawImage() { reads++; },
+      getImageData: () => ({ data: new Uint8ClampedArray(90 * 160 * 4) }),
+    };
+    tracker.trackFrame(video, {}, 100);
+    tracker.trackFrame(video, {}, 140);
+    expect(reads).toBe(1);
+    frame++;
+    tracker.trackFrame(video, {}, 150);
+    expect(reads).toBe(2);
+    tracker.reset();
+    tracker.trackFrame(video, {}, 190);
+    expect(reads).toBe(3);
+  });
+
   it('recovers fast non-gyro rotation (+pitch sign & large 12px/frame step) via pyramidal optical flow', () => {
     const vio = new VisualMotionTracker();
     const q0 = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, 0, 'YXZ'));

@@ -56,6 +56,8 @@ export class VisualMotionTracker {
     this._vec = new THREE.Vector3();
     this._dPosCam = new THREE.Vector3();
     this._kfWorldPos = new THREE.Vector3();
+    this.lastDecodedFrame = null;
+    this.lastVideo = null;
     this.lastSampleMs = 0;
     this.lastTrackMs = 0;
   }
@@ -399,6 +401,8 @@ export class VisualMotionTracker {
   }
 
   reset() {
+    this.lastDecodedFrame = null;
+    this.lastVideo = null;
     this.prevLuma = null;
     this.prevCoarse = null;
     this.prevGyroQuat = null;
@@ -430,7 +434,7 @@ export class VisualMotionTracker {
     if (w !== this.w || h !== this.h) {
       this._configureResolution(w, h);
     }
-    this.currLuma.set(lumaArr);
+    if (lumaArr !== this.currLuma) this.currLuma.set(lumaArr);
     this._downsample2x2(this.currLuma, this.currCoarse);
 
     // Lightweight scene mean brightness (step 4 for < 0.02ms)
@@ -606,7 +610,11 @@ export class VisualMotionTracker {
         meanLuma: this.lastMeanLuma,
       };
     }
-    if (nowMs - this.lastSampleMs < 24 && this.lastSampleMs > 0) {
+    // Rendering and orientation updates can run several times per camera frame.
+    // Comparing the same pixels twice attributes intervening gyro motion to translation.
+    const decoded = videoEl.getVideoPlaybackQuality?.().totalVideoFrames;
+    const repeated = decoded > 0 && this.lastVideo === videoEl && decoded === this.lastDecodedFrame;
+    if (repeated || (nowMs - this.lastSampleMs < 24 && this.lastSampleMs > 0)) {
       return {
         quat: this.quat,
         cameraWorldPos: this.cameraWorldPos,
@@ -614,13 +622,15 @@ export class VisualMotionTracker {
         meanLuma: this.lastMeanLuma,
       };
     }
+    this.lastDecodedFrame = decoded;
+    this.lastVideo = videoEl;
     this.lastSampleMs = nowMs;
 
     this._configureResolution(videoEl.videoWidth, videoEl.videoHeight);
     this.ctx.drawImage(videoEl, 0, 0, this.w, this.h);
     const rgba = this.ctx.getImageData(0, 0, this.w, this.h).data;
 
-    const buf = new Uint8Array(this.w * this.h);
+    const buf = this.currLuma;
     for (let i = 0, p = 0; i < buf.length; i++, p += 4) {
       buf[i] = (rgba[p] * 77 + rgba[p + 1] * 150 + rgba[p + 2] * 29) >> 8;
     }
