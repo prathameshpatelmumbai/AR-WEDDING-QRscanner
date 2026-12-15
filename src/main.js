@@ -13,6 +13,7 @@ import { loadOpenCVAsync } from './ar/opencvLoader.js';
 import { WorldOrientationTracker } from './ar/gyroTracker.js';
 import { VisualMotionTracker } from './ar/visualMotionTracker.js';
 import { SurfaceDetector, SurfacePlaneEstimator, computeHorizontalSurfacePose } from './ar/surfaceDetector.js';
+import { XR8SlamController } from './ar/xr8SlamController.js';
 import { AssetPreloader } from './ar/modelLoader.js';
 import { AudioManager } from './ar/audioManager.js';
 import { WeddingARScene } from './ar/arScene.js';
@@ -42,6 +43,7 @@ class WeddingWebARApp {
     this.isDemoMode = this.params.get('demo') === '1';
 
     this.videoEl = document.getElementById('camera-video');
+    this.xr8FeedCanvasEl = document.getElementById('xr8-feed-canvas');
     this.canvasEl = document.getElementById('ar-canvas');
     this.mobileUiEl = document.getElementById('mobile-ui');
     this.mindarContainerEl = document.getElementById('mindar-container');
@@ -80,6 +82,8 @@ class WeddingWebARApp {
     this.visualTracker = new VisualMotionTracker();
     this.surfaceDetector = new SurfaceDetector();
     this.surfaceEstimator = new SurfacePlaneEstimator();
+    this.xr8Ctrl = new XR8SlamController();
+    this.usingXr8 = false;
 
     this.worldAnchor = null;
     this.anchorLocked = false;
@@ -302,6 +306,27 @@ class WeddingWebARApp {
       return;
     }
 
+    // Prefer commercial 8th Wall 6DoF WebSLAM (zero shake + 1:1 metric approach scale) when ready
+    const allowXr8 =
+      this.params.get('tracker') !== 'vio' &&
+      this.config.tracking?.useXr8Slam !== false &&
+      Boolean(this.xr8FeedCanvasEl);
+    if (allowXr8) {
+      const xr8Ready = await XR8SlamController.waitUntilReady(3200);
+      if (xr8Ready && XR8SlamController.isSupported()) {
+        try {
+          await this._startXr8Experience();
+          return;
+        } catch (err) {
+          console.warn('XR8 SLAM fallback to CameraManager + VIO:', err?.message || err);
+          this.xr8Ctrl.stop();
+          this.usingXr8 = false;
+          this.xr8FeedCanvasEl?.classList.add('hidden');
+          this.videoEl.classList.remove('hidden');
+        }
+      }
+    }
+
     try {
       const camInfo = await this.camera.start();
       this.videoSize = { width: camInfo.width, height: camInfo.height };
@@ -381,6 +406,126 @@ class WeddingWebARApp {
       this.permErrEl.textContent = err?.message || 'Camera access failed. Allow camera access in your browser, then retry.';
       this.permErrEl.classList.remove('hidden');
     }
+  }
+
+  async _startXr8Experience() {
+    this.usingXr8 = true;
+    this.btnTorchEl.classList.add('hidden');
+    this.videoEl.classList.add('hidden');
+    this.xr8FeedCanvasEl.classList.remove('hidden');
+
+    this._initQRWorker();
+
+    await this.xr8Ctrl.start({
+      feedCanvas: this.xr8FeedCanvasEl,
+      arScene: this.arScene,
+      onCameraReady: () => {
+        this.permScreenEl.classList.add('hidden');
+        this.scanOverlayEl.classList.remove('hidden');
+        this._syncViewportProjection();
+        this.stateMachine.onCameraReady();
+        this.stateMachine.startScanning();
+        this.xr8Ctrl.setStage('qr');
+      },
+      onQrFramePixels: ({ pixels, width, height, meanLuma, now }) => {
+        this._dispatchXr8QRPixels(pixels, width, height, meanLuma, now);
+      },
+      onSurfaceUpdate: ({ pose, ready, confidence, reason, hitDistance }) => {
+        if (this.worldAnchor || !this.qrScannedForSurface) return;
+        this.pendingSurfacePose = {
+          position: pose.position.clone(),
+          quaternion: pose.quaternion.clone(),
+          anchoredWithGyro: true,
+          hitDistance,
+          isWorldAbsolute: true,
+        };
+        this.arScene.setSurfaceReticle({
+          visible: true,
+          position: pose.position,
+          quaternion: pose.quaternion,
+          ready,
+          confidence,
+        });
+        this.stateMachine.setSurfaceLocked(ready);
+        this._updateSurfaceHud({ ready, confidence, reason, hitDistance });
+      },
+      onTick: (dtSec, now) => {
+        if (this.worldAnchor) {
+          this.arScene.applyAnchorPose(this.worldAnchor.position, this.worldAnchor.quaternion);
+        }
+        const snap = this.stateMachine.update(
+          dtSec,
+          this.config.animations?.coupleRotateDegPerSec ?? 20.0
+        );
+        this.arScene.update(dtSec, now * 0.001, snap);
+      },
+      onException: (err) => {
+        console.warn('XR8 runtime exception:', err);
+      },
+    });
+  }
+
+  _dispatchXr8QRPixels(pixels, width, height, meanLuma, now) {
+    if (this.workerBusy || (!this.qrWorker && !this.useInlineQrFallback)) return;
+    const baseFps = this.config.tracking?.detectionFps ?? 24;
+    const adaptiveIntervalMs = Math.max(1000 / Math.max(6, baseFps), this.emaDetectMs * 1.6);
+    if (now - this.lastDetectSendMs < adaptiveIntervalMs) return;
+    this.lastDetectSendMs = now;
+
+    if (this.videoSize.width !== width || this.videoSize.height !== height) {
+      this.videoSize = { width, height };
+    }
+
+    this.workerBusy = true;
+    this.pendingReadbackMs = 0;
+    this.pendingCrop = { sx: 0, sy: 0, sw: width, sh: height, dw: width, dh: height };
+
+    const copy = new Uint8ClampedArray(pixels);
+    const attemptInvert = !this.trackedRoi && this.missedFrames > 0 && this.missedFrames % 4 === 0;
+
+    if (this.useInlineQrFallback) {
+      import('jsqr')
+        .then(({ default: jsQR }) => {
+          const t0 = performance.now();
+          const code = jsQR(copy, width, height, {
+            inversionAttempts: attemptInvert ? 'attemptBoth' : 'dontInvert',
+          });
+          this.workerBusy = false;
+          if (!code || !code.location) {
+            this._handleQRResult({ found: false, urlMatched: false, avgLuma: meanLuma, detectMs: performance.now() - t0 });
+            return;
+          }
+          this._handleQRResult({
+            found: true,
+            urlMatched: this._matchesExpectedUrl(code.data),
+            payload: code.data,
+            avgLuma: meanLuma,
+            detectMs: performance.now() - t0,
+            corners: {
+              topLeft: code.location.topLeftCorner,
+              topRight: code.location.topRightCorner,
+              bottomRight: code.location.bottomRightCorner,
+              bottomLeft: code.location.bottomLeftCorner,
+            },
+          });
+        })
+        .catch(() => {
+          this.workerBusy = false;
+        });
+      return;
+    }
+
+    this.qrWorker.postMessage(
+      {
+        buffer: copy.buffer,
+        width,
+        height,
+        expectedUrl: getExpectedQrUrl(this.config),
+        validationMode: this.config.qr?.validationMode ?? 'origin-path',
+        attemptInvert,
+      },
+      [copy.buffer]
+    );
   }
 
   _syncViewportProjection() {
@@ -595,12 +740,16 @@ class WeddingWebARApp {
         this.trackedRoi = null;
         this.surfaceDetector.reset();
         this.visualTracker.keyframePosReset();
-        if (this.gyro.hasReading) {
-          this.gyro.getCameraQuaternion(this._camWorldQuat);
+        if (this.usingXr8) {
+          this.xr8Ctrl.setStage('surface');
         } else {
-          this._camWorldQuat.copy(this.visualTracker.quat);
+          if (this.gyro.hasReading) {
+            this.gyro.getCameraQuaternion(this._camWorldQuat);
+          } else {
+            this._camWorldQuat.copy(this.visualTracker.quat);
+          }
+          this.surfaceEstimator.calibrateFromQRPose(pose.position, this._camWorldQuat);
         }
-        this.surfaceEstimator.calibrateFromQRPose(pose.position, this._camWorldQuat);
         this.stateMachine.enterSurfaceScan();
         this.showToast('QR verified! Aim at any flat surface', 2600);
       }
@@ -712,12 +861,16 @@ class WeddingWebARApp {
     }
 
     const now = performance.now();
-    if (this.gyro.hasReading) {
-      this.gyro.getCameraQuaternion(this._camWorldQuat, now);
+    if (this.usingXr8) {
+      this.xr8Ctrl.setStage('placed');
+    } else {
+      if (this.gyro.hasReading) {
+        this.gyro.getCameraQuaternion(this._camWorldQuat, now);
+      }
+      this.visualTracker.captureAnchorKeyframe(this._camWorldQuat);
+      this.visualTracker.prevLuma = null;
+      this.visualTracker.prevGyroQuat = this._camWorldQuat.clone();
     }
-    this.visualTracker.captureAnchorKeyframe(this._camWorldQuat);
-    this.visualTracker.prevLuma = null;
-    this.visualTracker.prevGyroQuat = this._camWorldQuat.clone();
 
     this.worldAnchor = {
       position: this.pendingSurfacePose.position.clone(),
@@ -727,7 +880,11 @@ class WeddingWebARApp {
     };
     this.anchorLocked = true;
     this.arScene.setSurfaceReticle({ visible: false });
-    this.arScene.setCameraWorldPose(this.visualTracker.cameraWorldPos, this._camWorldQuat);
+    if (this.usingXr8) {
+      this.arScene.setCameraWorldPose(this.xr8Ctrl.cameraPosition, this.xr8Ctrl.cameraQuaternion);
+    } else {
+      this.arScene.setCameraWorldPose(this.visualTracker.cameraWorldPos, this._camWorldQuat);
+    }
     this.arScene.applyAnchorPose(this.worldAnchor.position, this.worldAnchor.quaternion);
     this.audio.unlock();
     this.stateMachine.confirmSurfacePlacement();
@@ -895,6 +1052,9 @@ class WeddingWebARApp {
     this.surfaceEstimator.reset();
     this.pinchCtrl?.reset();
     this.arScene.resetAnchor();
+    if (this.usingXr8) {
+      this.xr8Ctrl.recenter();
+    }
     this.stateMachine.resetToScanning();
   }
 
@@ -1252,6 +1412,7 @@ class WeddingWebARApp {
     if (this._onPointerUp) document.removeEventListener('pointerup', this._onPointerUp);
     if (this._onPointerCancel) document.removeEventListener('pointercancel', this._onPointerCancel);
     this.qrWorker?.terminate();
+    this.xr8Ctrl?.stop();
     this.camera.stop();
     this.gyro.dispose();
     this.mindarCtrl?.stop();

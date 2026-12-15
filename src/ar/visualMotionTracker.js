@@ -46,7 +46,7 @@ export class VisualMotionTracker {
     this.quat = new THREE.Quaternion();
     this._rawCamWorldPos = new THREE.Vector3(0, 0, 0);
     this.cameraWorldPos = new THREE.Vector3(0, 0, 0);
-    this.posFilter = new OneEuroFilter3D(1.5, 14.0, 1.0);
+    this.posFilter = new OneEuroFilter3D(0.45, 3.5, 1.0);
     this.maxWorkspaceRadius = 1.5;
     this.lastMeanLuma = 128;
     this.lastScaleRatio = 1.0;
@@ -368,12 +368,12 @@ export class VisualMotionTracker {
     }
 
     let scaleRatio = scaleRatios.length >= 4 ? medianOf(scaleRatios) : 1.0;
-    if (Math.abs(scaleRatio - 1.0) < 0.005) scaleRatio = 1.0;
-    scaleRatio = THREE.MathUtils.clamp(scaleRatio, 0.90, 1.12);
+    if (Math.abs(scaleRatio - 1.0) < 0.0018) scaleRatio = 1.0;
+    scaleRatio = THREE.MathUtils.clamp(scaleRatio, 0.86, 1.16);
 
     const shiftMagPx = Math.hypot(meanRx, meanRy);
-    const effRx = shiftMagPx < 0.16 ? 0 : meanRx;
-    const effRy = shiftMagPx < 0.16 ? 0 : meanRy;
+    const effRx = shiftMagPx < 0.26 ? 0 : meanRx;
+    const effRy = shiftMagPx < 0.26 ? 0 : meanRy;
     const Z = THREE.MathUtils.clamp(sceneDepthMeters, 0.2, 2.4);
 
     const dCam = new THREE.Vector3(
@@ -510,13 +510,14 @@ export class VisualMotionTracker {
         }
       }
 
-      // Keyframe Anchor Drift-Lock: pull back toward exact physical spawn coords when back near anchor view
+      // Keyframe Anchor Drift-Lock: only correct small drift near spawn, never pull back when walking closer
       if (
         !frameBlurredOrShaking &&
+        this._rawCamWorldPos.length() < 0.065 &&
         this.keyframeLuma &&
         this.keyframeQuat &&
         this.keyframeFeatures.length >= 4 &&
-        cameraWorldQuat.angleTo(this.keyframeQuat) < 0.28
+        cameraWorldQuat.angleTo(this.keyframeQuat) < 0.22
       ) {
         const kfMatches = this._matchFeaturesAgainst(
           this.keyframeLuma,
@@ -534,9 +535,14 @@ export class VisualMotionTracker {
           cy,
           sceneDepthMeters
         );
-        if (kfSim && kfSim.inliers >= 5 && kfSim.spread < 1.25) {
+        if (
+          kfSim &&
+          kfSim.inliers >= 5 &&
+          kfSim.spread < 1.15 &&
+          Math.abs((kfSim.scaleRatio ?? 1) - 1.0) < 0.035
+        ) {
           this._kfWorldPos.copy(kfSim.dCam).applyQuaternion(cameraWorldQuat);
-          if (this._kfWorldPos.length() < this.maxWorkspaceRadius) {
+          if (this._kfWorldPos.length() < 0.05) {
             this._rawCamWorldPos.lerp(this._kfWorldPos, 0.22);
           }
         }

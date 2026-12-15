@@ -57,7 +57,7 @@ export class WeddingARScene {
     this._buildNaturalEnvironment();
 
     // Camera stays fixed at origin looking down -Z; qrAnchorGroup carries 6DoF QR pose
-    this.camera = new THREE.PerspectiveCamera(62, 9 / 16, 0.02, 20);
+    this.camera = new THREE.PerspectiveCamera(62, 9 / 16, 0.01, 20);
     this.camera.position.set(0, 0, 0);
     this.camera.lookAt(0, 0, -1);
 

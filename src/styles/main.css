@@ -44,6 +44,7 @@ body {
 }
 
 .camera-video,
+.xr8-feed-canvas,
 .ar-canvas,
 .mindar-container {
   position: absolute;
@@ -53,7 +54,8 @@ body {
   touch-action: none;
 }
 
-.camera-video {
+.camera-video,
+.xr8-feed-canvas {
   object-fit: cover;
   z-index: 1;
   background: #0d0205;

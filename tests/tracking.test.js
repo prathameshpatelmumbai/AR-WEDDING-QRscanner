@@ -649,6 +649,18 @@ describe('High-Accuracy VIO 6DoF Tracking, Low-Latency IMU & Planar Surface Veri
     const qOut = gyro.getCameraQuaternion(new THREE.Quaternion(), 195);
     expect(qOut.angleTo(gyro.smoothedQuat)).toBeLessThan(1e-5); // lead disabled during shake!
 
+    // Stationary tremor test: tiny +-0.10 deg sensor noise while holding still stays < 0.05 deg
+    const stillGyro = new WorldOrientationTracker();
+    stillGyro.feedOrientation(0, 45, 0, 0, 0);
+    const baseQ = stillGyro.getCameraQuaternion(new THREE.Quaternion(), 16);
+    let maxTremorDeg = 0;
+    for (let i = 1; i <= 15; i++) {
+      stillGyro.feedOrientation((i % 2 ? 1 : -1) * 0.1, 45 + (i % 2 ? 0.08 : -0.08), 0, 0, i * 16);
+      const q = stillGyro.getCameraQuaternion(new THREE.Quaternion(), i * 16 + 4);
+      maxTremorDeg = Math.max(maxTremorDeg, THREE.MathUtils.radToDeg(q.angleTo(baseQ)));
+    }
+    expect(maxTremorDeg).toBeLessThan(0.05);
+
     // VIO freezes translation under shake & pulls back via spawn keyframe
     const vio = new VisualMotionTracker();
     const qCam = new THREE.Quaternion();
@@ -680,6 +692,31 @@ describe('High-Accuracy VIO 6DoF Tracking, Low-Latency IMU & Planar Surface Veri
     });
     expect(vio._rawCamWorldPos.x).toBeLessThan(0.025);
     expect(locked.cameraWorldPos.length()).toBeLessThan(0.03);
+  });
+
+  it('advances camera forward without pulling backward when walking closer toward the model', () => {
+    const vio = new VisualMotionTracker();
+    const qCam = new THREE.Quaternion();
+    const anchorZ = -0.50;
+    vio.captureAnchorKeyframe(qCam);
+
+    let prevZ = 0;
+    for (let step = 0; step <= 10; step++) {
+      const trueZ = -step * 0.016; // walk 16 cm closer toward anchor at -0.50 m
+      const frame = renderSyntheticLumaScene(new THREE.Vector3(0, 0, trueZ), qCam);
+      const res = vio.trackLumaFrame(frame, {
+        w: 90,
+        h: 160,
+        fovDeg: 62,
+        cameraWorldQuat: qCam,
+        hasGyro: true,
+        sceneDepthMeters: Math.max(0.22, Math.abs(anchorZ - prevZ)),
+        nowMs: 1000 + step * 40,
+      });
+      prevZ = res.cameraWorldPos.z;
+    }
+    // Camera genuinely approached the model (-Z forward) instead of pulling back to 0!
+    expect(prevZ).toBeLessThan(-0.08);
   });
 
   it('shows haldi and jungle after successive 15-second intervals, then settles wildlife', () => {

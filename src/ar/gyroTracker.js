@@ -213,15 +213,15 @@ export class WorldOrientationTracker {
     let adaptiveAlpha;
     if (this._shakeScore > 0.35) {
       // During oscillatory shaking, absorb jitter strongly instead of vibrating the model
-      adaptiveAlpha = THREE.MathUtils.clamp(0.28 + stepAngle * 4.5, 0.26, 0.58);
-    } else if (stepAngle < 0.0028) {
-      // Micro hand-tremor deadband smoothing when holding steady
-      adaptiveAlpha = this.baseSlerpAlpha * 0.72;
+      adaptiveAlpha = THREE.MathUtils.clamp(0.10 + stepAngle * 2.2, 0.09, 0.24);
+    } else if (stepAngle < 0.0045 && this._angSpeedRadSec < 0.16) {
+      // Firm stationary deadband absorbs MEMS compass/gyro tremor when holding camera still
+      adaptiveAlpha = 0.055;
     } else {
       adaptiveAlpha = THREE.MathUtils.clamp(
         this.baseSlerpAlpha + stepAngle * 14.5,
         this.baseSlerpAlpha,
-        0.95
+        0.92
       );
     }
 
@@ -232,8 +232,8 @@ export class WorldOrientationTracker {
   }
 
   getCameraQuaternion(out = new THREE.Quaternion(), nowMs = performance.now()) {
-    // Only apply forward lead on smooth directional pans (never during oscillatory shakes!)
-    if (!this.hasReading || this._angSpeedRadSec < 0.12 || this._shakeScore > 0.25) {
+    // Only apply forward lead on smooth fast directional pans (never during still hold or tremor)
+    if (!this.hasReading || this._angSpeedRadSec < 0.42 || this._shakeScore > 0.25) {
       return out.copy(this.smoothedQuat);
     }
     const sinceOrientSec = Math.max(0, (nowMs - this.lastOrientMs) * 0.001);
