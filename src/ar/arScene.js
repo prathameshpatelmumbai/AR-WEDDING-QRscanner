@@ -82,8 +82,10 @@ export class WeddingARScene {
     // Pinch-to-zoom & 2-finger circular rotation wrapper (anchored to QR / flat surface)
     this.pinchGroup = new THREE.Group();
     this.qrAnchorGroup.add(this.pinchGroup);
+    this.baseModelScale = this.config.models?.defaultScale ?? 3.0;
     this.pinchScale = 1.0;
     this.userRotationRad = 0;
+    this._applyModelScaleAndShadowBounds();
 
     // Grounded soft contact AO shadow beneath the card & cover on the surface
     this._setupContactShadow();
@@ -520,24 +522,28 @@ export class WeddingARScene {
     this.camera.updateProjectionMatrix();
   }
 
-  setPinchScale(scale) {
-    const minS = this.config.ui?.pinchMinScale ?? 0.45;
-    const maxS = this.config.ui?.pinchMaxScale ?? 2.4;
-    this.pinchScale = Math.min(maxS, Math.max(minS, scale));
-    this.pinchGroup.scale.setScalar(this.pinchScale);
-
-    const shadowScale = Math.max(1.0, this.pinchScale);
+  _applyModelScaleAndShadowBounds() {
+    const effScale = this.baseModelScale * this.pinchScale;
+    this.pinchGroup.scale.setScalar(effScale);
+    const shadowScale = Math.max(1.0, effScale);
     this.shadowPlane.scale.setScalar(shadowScale);
     if (this.dirLight?.shadow?.camera) {
-      const d = 0.25 * shadowScale;
+      const d = 0.26 * shadowScale;
       this.dirLight.shadow.camera.left = -d;
       this.dirLight.shadow.camera.right = d;
       this.dirLight.shadow.camera.top = d;
       this.dirLight.shadow.camera.bottom = -d;
-      this.dirLight.shadow.camera.far = Math.max(2.2, shadowScale * 1.4);
+      this.dirLight.shadow.camera.far = Math.max(2.4, shadowScale * 1.5);
       this.dirLight.shadow.camera.updateProjectionMatrix();
     }
     this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  setPinchScale(scale) {
+    const minS = this.config.ui?.pinchMinScale ?? 0.45;
+    const maxS = this.config.ui?.pinchMaxScale ?? 2.4;
+    this.pinchScale = Math.min(maxS, Math.max(minS, scale));
+    this._applyModelScaleAndShadowBounds();
   }
 
   setCameraWorldPose(position, quat) {
@@ -568,7 +574,10 @@ export class WeddingARScene {
     this.qrAnchorGroup.quaternion.copy(quaternion);
 
     // Keep shadow directional light casting diagonal realistic shadow onto the physical surface
-    const lightOffset = new THREE.Vector3(0.18, 0.22, 0.36).applyQuaternion(quaternion);
+    const lightDistScale = Math.max(1.0, (this.baseModelScale * this.pinchScale) * 0.55);
+    const lightOffset = new THREE.Vector3(0.18, 0.22, 0.36)
+      .multiplyScalar(lightDistScale)
+      .applyQuaternion(quaternion);
     this.dirLight.position.copy(position).add(lightOffset);
     this.dirLight.target.position.copy(position);
     this.dirLight.target.updateMatrixWorld();

@@ -131,6 +131,10 @@ export class CameraManager {
       try {
         const caps = this.track.getCapabilities();
         this.torchSupported = Boolean(caps && caps.torch);
+        if (caps && caps.zoom && typeof caps.zoom.min === 'number' && typeof caps.zoom.max === 'number') {
+          const targetZoom = Math.max(caps.zoom.min, Math.min(caps.zoom.max, 1.0));
+          await this.track.applyConstraints({ advanced: [{ zoom: targetZoom }] }).catch(() => {});
+        }
       } catch {
         this.torchSupported = false;
       }

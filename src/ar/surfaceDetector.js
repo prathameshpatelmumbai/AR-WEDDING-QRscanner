@@ -29,8 +29,8 @@ export function computeHorizontalSurfacePose(
       ? distanceOrOptions
       : { hitDistanceMeters: distanceOrOptions };
 
-  const minDistance = opts.minDistance ?? 0.18;
-  const maxDistance = opts.maxDistance ?? 2.4;
+  const minDistance = opts.minDistance ?? 0.24;
+  const maxDistance = opts.maxDistance ?? 1.15;
   const camOrigin = opts.cameraWorldPos || ORIGIN_VEC;
   const rawDownDot = -_camFwd.y;
 
@@ -375,12 +375,12 @@ export class SurfaceDetector {
 
     // Lighting gate rejects covered/pitch-black lenses while cleanly allowing transparent glass or white tables
     const lightingOk = meanLuma >= 14 && !(stdLuma < 1.1 && meanLuma < 24);
-    const tiltOk = !hasGyro || downDot >= 0.16;
-    const maxMotion = hasGyro ? 10.5 : 7.5;
-    const steadyOk = motionDelta < maxMotion && gyroSpeedRadSec < 0.65;
-    const planarOk = planarDispersion < 2.2;
+    const tiltOk = !hasGyro || downDot >= 0.26;
+    const maxMotion = hasGyro ? 8.8 : 7.0;
+    const steadyOk = motionDelta < maxMotion && gyroSpeedRadSec < 0.52;
+    const planarOk = planarDispersion < 1.95;
     // Reject sharp edge-of-table / abyss split when half of square differs drastically in both bright & texture
-    const surfaceContinuous = !(meanJump > 58 && stdRatio > 3.6);
+    const surfaceContinuous = !(meanJump > 50 && stdRatio > 3.2);
 
     const dtSec = dtMs * 0.001;
     let reason = 'scanning';
@@ -480,11 +480,11 @@ export class SurfaceDetector {
  */
 export class SurfacePlaneEstimator {
   constructor({
-    defaultHeightMeters = 0.48,
-    minHeightMeters = 0.16,
-    maxHeightMeters = 2.0,
-    minHitDistance = 0.18,
-    maxHitDistance = 2.4,
+    defaultHeightMeters = 0.42,
+    minHeightMeters = 0.22,
+    maxHeightMeters = 0.72,
+    minHitDistance = 0.30,
+    maxHitDistance = 0.85,
   } = {}) {
     this.defaultHeightMeters = defaultHeightMeters;
     this.minHeightMeters = minHeightMeters;
@@ -516,9 +516,9 @@ export class SurfacePlaneEstimator {
     }
     const verticalDrop = -this._qrWorldTmp.y;
     const h =
-      verticalDrop >= 0.16
-        ? THREE.MathUtils.clamp(verticalDrop, this.minHeightMeters, 1.35)
-        : THREE.MathUtils.clamp(qrCamPos.length() * 1.15, 0.36, 0.85);
+      verticalDrop >= 0.20
+        ? THREE.MathUtils.clamp(verticalDrop, this.minHeightMeters, 0.68)
+        : THREE.MathUtils.clamp(qrCamPos.length() * 1.1, 0.36, 0.58);
 
     this.surfaceY = -h;
     this.planeHeightMeters = h;

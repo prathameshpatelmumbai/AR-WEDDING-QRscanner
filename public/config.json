@@ -47,7 +47,8 @@
     },
     "continuity": {
       "enabled": true
-    }
+    },
+    "useXr8Slam": false
   },
   "animations": {
     "cardGrowDurationSec": 1.2,
@@ -74,6 +75,7 @@
   "models": {
     "cover": "./models/cover.glb",
     "coupleDisplayMode": "mandap",
+    "defaultScale": 3.0,
     "mandap": "./models/mandap.glb",
     "coupleCutout": "./textures/couple-cutout.webp",
     "cutoutWidthMeters": 0.088,

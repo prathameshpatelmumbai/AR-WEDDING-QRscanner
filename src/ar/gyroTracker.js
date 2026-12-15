@@ -213,10 +213,13 @@ export class WorldOrientationTracker {
     let adaptiveAlpha;
     if (this._shakeScore > 0.35) {
       // During oscillatory shaking, absorb jitter strongly instead of vibrating the model
-      adaptiveAlpha = THREE.MathUtils.clamp(0.10 + stepAngle * 2.2, 0.09, 0.24);
-    } else if (stepAngle < 0.0045 && this._angSpeedRadSec < 0.16) {
-      // Firm stationary deadband absorbs MEMS compass/gyro tremor when holding camera still
-      adaptiveAlpha = 0.055;
+      adaptiveAlpha = THREE.MathUtils.clamp(0.08 + stepAngle * 2.0, 0.07, 0.20);
+    } else if (stepAngle < 0.0022 && this._angSpeedRadSec < 0.14) {
+      // Lock micro MEMS sensor noise down when holding phone dead still
+      adaptiveAlpha = 0.012;
+    } else if (stepAngle < 0.0065 && this._angSpeedRadSec < 0.22) {
+      // Strong tremor smoothing band when steady in hand
+      adaptiveAlpha = 0.032;
     } else {
       adaptiveAlpha = THREE.MathUtils.clamp(
         this.baseSlerpAlpha + stepAngle * 14.5,

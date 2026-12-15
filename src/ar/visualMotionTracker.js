@@ -46,8 +46,8 @@ export class VisualMotionTracker {
     this.quat = new THREE.Quaternion();
     this._rawCamWorldPos = new THREE.Vector3(0, 0, 0);
     this.cameraWorldPos = new THREE.Vector3(0, 0, 0);
-    this.posFilter = new OneEuroFilter3D(0.45, 3.5, 1.0);
-    this.maxWorkspaceRadius = 1.5;
+    this.posFilter = new OneEuroFilter3D(0.35, 2.5, 1.0);
+    this.maxWorkspaceRadius = 1.8;
     this.lastMeanLuma = 128;
     this.lastScaleRatio = 1.0;
 
@@ -372,8 +372,8 @@ export class VisualMotionTracker {
     scaleRatio = THREE.MathUtils.clamp(scaleRatio, 0.86, 1.16);
 
     const shiftMagPx = Math.hypot(meanRx, meanRy);
-    const effRx = shiftMagPx < 0.26 ? 0 : meanRx;
-    const effRy = shiftMagPx < 0.26 ? 0 : meanRy;
+    const effRx = shiftMagPx < 0.32 ? 0 : meanRx;
+    const effRy = shiftMagPx < 0.32 ? 0 : meanRy;
     const Z = THREE.MathUtils.clamp(sceneDepthMeters, 0.2, 2.4);
 
     const dCam = new THREE.Vector3(

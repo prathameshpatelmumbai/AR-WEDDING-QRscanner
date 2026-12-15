@@ -13,11 +13,10 @@
     <title>Royal Indian Wedding • WebAR Invitation</title>
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-    <script src="./external/xr/xr.js" async data-preload-chunks="slam"></script>
   </head>
   <body>
     <div id="app" class="app-root">
-      <!-- Full-bleed mobile camera, 8th Wall SLAM feed & transparent WebGL canvas -->
+      <!-- Full-bleed mobile camera & transparent WebGL canvas -->
       <video id="camera-video" class="camera-video" playsinline webkit-playsinline muted autoplay></video>
       <canvas id="xr8-feed-canvas" class="xr8-feed-canvas hidden"></canvas>
       <canvas id="ar-canvas" class="ar-canvas"></canvas>
